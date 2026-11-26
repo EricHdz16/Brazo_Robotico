@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emulador 3D – Brazo Robótico 3 GDL</title>
+<style>
+  :root{
+    --bg:#11151c; --panel:#171c25; --card:#1e2531; --line:#2c3545;
+    --txt:#e6ebf2; --muted:#8f9bb0; --acc:#3d8bfd; --ok:#2ecc71; --warn:#ff5c5c;
+    --j1:#ffb020; --j2:#3d8bfd; --j3:#2ecc71;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:Segoe UI,Roboto,Arial,sans-serif;font-size:13px;overflow:hidden}
+  #app{display:flex;height:100%}
+  #panel{width:370px;min-width:370px;height:100%;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:12px}
+  #view{position:relative;flex:1;height:100%}
+  h1{font-size:17px;margin:2px 0 10px}
+  h1 small{display:block;font-size:11px;color:var(--muted);font-weight:normal;margin-top:2px}
+  details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:10px}
+  summary{cursor:pointer;padding:9px 11px;font-weight:600;user-select:none}
+  .body{padding:4px 11px 11px}
+  .joint{margin:8px 0 12px}
+  .joint .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+  .joint .name{font-weight:600}
+  .joint .theta{color:var(--muted);font-size:12px}
+  .row{display:flex;gap:8px;align-items:center}
+  input[type=range]{flex:1;accent-color:var(--acc)}
+  input[type=number],input[type=text],select{background:#0f131a;color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:4px 6px;width:70px}
+  button{background:#2a3446;color:var(--txt);border:1px solid #3a465c;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+  button:hover{background:#34405a}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.primary:hover{filter:brightness(1.1)}
+  button.danger{background:#5a2a2a;border-color:#7a3a3a}
+  .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .xyz{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+  .xyz div{background:#0f131a;border-radius:6px;padding:6px}
+  .xyz b{display:block;font-size:17px;font-family:Consolas,monospace}
+  .xyz span{color:var(--muted);font-size:11px}
+  .formula{font-family:Consolas,monospace;font-size:11px;color:#9fb3d1;background:#0f131a;padding:7px;border-radius:6px;margin-top:8px;line-height:1.5;white-space:pre-wrap}
+  table{border-collapse:collapse;width:100%;font-family:Consolas,monospace;font-size:12px}
+  td,th{border:1px solid var(--line);padding:3px 5px;text-align:center}
+  th{background:#0f131a;color:var(--muted)}
+  .mat td{font-size:11px}
+  .muted{color:var(--muted)}
+  .msg{margin-top:8px;padding:7px;border-radius:6px;background:#0f131a;font-size:12px;min-height:18px}
+  .msg.ok{color:var(--ok)} .msg.err{color:var(--warn)}
+  #poses{list-style:none;margin:8px 0 0;padding:0;max-height:180px;overflow-y:auto}
+  #poses li{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:5px;background:#0f131a;margin-bottom:4px;font-family:Consolas,monospace;font-size:12px;cursor:pointer}
+  #poses li.active{outline:1px solid var(--acc)}
+  #poses li button{padding:1px 7px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;align-items:center}
+  .grid2 label{color:var(--muted)}
+  label.chk{display:flex;align-items:center;gap:6px;margin:4px 0;cursor:pointer}
+  #hud{position:absolute;top:10px;right:10px;background:rgba(15,19,26,.85);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-family:Consolas,monospace;font-size:12px;pointer-events:none;line-height:1.6}
+  #warn{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--warn);color:#fff;padding:6px 14px;border-radius:6px;font-weight:600;display:none}
+  #camBtns{position:absolute;bottom:10px;right:10px;display:flex;gap:6px}
+  .lbl{color:#fff;font:600 11px Consolas,monospace;background:rgba(0,0,0,.55);padding:1px 4px;border-radius:3px}
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+  #modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;width:min(760px,92vw)}
+  #modal textarea{width:100%;height:60vh;background:#0f131a;color:#cfe3ff;border:1px solid var(--line);border-radius:6px;font-family:Consolas,monospace;font-size:12px;padding:8px}
+  .help{color:var(--muted);font-size:11.5px;line-height:1.6}
+  kbd{background:#0f131a;border:1px solid var(--line);border-radius:3px;padding:0 4px;font-family:Consolas,monospace}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <h1>🤖 Emulador 3D – Brazo 3 GDL<small>3 servos MG996R (0°–180°) · modelo D-H de SOLUCIÓN.pdf · unidades en mm</small></h1>
+
+    <details open>
+      <summary>🎛️ Control de servos</summary>
+      <div class="body">
+        <div class="joint">
+          <div class="top"><span class="name" style="color:var(--j1)">Servo 1 · Base (θ₁)</span><span class="theta" id="th1">θ₁ = 0°</span></div>
+          <div class="row"><input type="range" id="s1" min="0" max="180" step="1" value="90"><input type="number" id="n1" min="0" max="180" value="90"></div>
+        </div>
+        <div class="joint">
+          <div class="top"><span class="name" style="color:var(--j2)">Servo 2 · Hombro (θ₂)</span><span class="theta" id="th2">θ₂ = 0°</span></div>
+          <div class="row"><input type="range" id="s2" min="0" max="180" step="1" value="90"><input type="number" id="n2" min="0" max="180" value="90"></div>
+        </div>
+        <div class="joint">
+          <div class="top"><span class="name" style="color:var(--j3)">Servo 3 · Codo (θ₃)</span><span class="theta" id="th3">θ₃ = 0°</span></div>
+          <div class="row"><input type="range" id="s3" min="0" max="180" step="1" value="90"><input type="number" id="n3" min="0" max="180" value="90"></div>
+        </div>
+        <div class="row"><span class="muted" style="width:120px">Velocidad servo</span><input type="range" id="speed" min="10" max="720" value="120"><span id="speedTxt" style="width:58px;text-align:right">120°/s</span></div>
+        <div class="btns">
+          <button id="home">🏠 Inicio (90, 90, 90)</button>
+          <button id="randomBtn">🎲 Pose aleatoria</button>
+        </div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>📍 Posición del efector (cinemática directa)</summary>
+      <div class="body">
+        <div class="xyz">
+          <div><span>x</span><b id="px">0</b></div>
+          <div><span>y</span><b id="py">0</b></div>
+          <div><span>z</span><b id="pz">0</b></div>
+        </div>
+        <div class="formula">x = cos(θ₁)·(90·sin(θ₂+θ₃) + 120·sin(θ₂)) + 15·cos(θ₁)
+y = sin(θ₁)·(90·sin(θ₂+θ₃) + 120·sin(θ₂)) + 15·sin(θ₁)
+z = 90·cos(θ₂+θ₃) + 120·cos(θ₂) + d₁      (d₁ = 36 + d)</div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>🎯 Cinemática inversa (ir a un punto)</summary>
+      <div class="body">
+        <div class="row" style="justify-content:space-between">
+          <label>x <input type="number" id="ikx" value="150"></label>
+          <label>y <input type="number" id="iky" value="0"></label>
+          <label>z <input type="number" id="ikz" value="100"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span class="muted">Preferencia:</span>
+          <select id="elbow" style="width:auto"><option value="up">Codo arriba</option><option value="down">Codo abajo</option></select>
+        </div>
+        <div class="btns">
+          <button class="primary" id="ikGo">Calcular y mover</button>
+          <button id="ikCur">Usar posición actual</button>
+        </div>
+        <div class="msg" id="ikMsg">Escribe un punto (x, y, z) y el emulador calcula los ángulos de los servos.</div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>🎬 Secuencia de poses (rutina)</summary>
+      <div class="body">
+        <div class="btns">
+          <button class="primary" id="addPose">➕ Guardar pose</button>
+          <button id="play">▶ Reproducir</button>
+          <button id="clearPoses" class="danger">🗑 Borrar todo</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <span class="muted">Pausa entre poses</span><input type="number" id="pause" value="500" step="100" min="0"><span class="muted">ms</span>
+          <label class="chk" style="margin-left:auto"><input type="checkbox" id="loopChk"> Repetir</label>
+        </div>
+        <ul id="poses"></ul>
+        <div class="btns">
+          <button id="exportPy">🐍 Exportar código Python (pyFirmata2)</button>
+          <button id="exportCsv">📄 Exportar CSV</button>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <summary>📐 Tabla D-H y matriz T₀³</summary>
+      <div class="body">
+        <table id="dhTable"></table>
+        <div class="muted" style="margin:10px 0 4px">Matriz de transformación homogénea T₀³ = A₁·A₂·A₃</div>
+        <table class="mat" id="matTable"></table>
+      </div>
+    </details>
+
+    <details>
+      <summary>⚙️ Configuración del robot</summary>
+      <div class="body">
+        <div class="grid2">
+          <label>d (altura base, mm)</label><input type="number" id="cfg_d" value="40">
+          <label>d₀ cintura (mm)</label><input type="number" id="cfg_d0" value="36">
+          <label>a₁ (mm)</label><input type="number" id="cfg_a1" value="15">
+          <label>a₂ brazo (mm)</label><input type="number" id="cfg_a2" value="120">
+          <label>a₃ antebrazo (mm)</label><input type="number" id="cfg_a3" value="90">
+        </div>
+        <div class="muted" style="margin:10px 0 4px">Relación servo ↔ θ:  θ = dir · (servo − offset)</div>
+        <table>
+          <tr><th>Servo</th><th>offset</th><th>dir</th><th>Pin</th></tr>
+          <tr><td>1 Base</td><td><input type="number" id="off1" value="90" style="width:55px"></td><td><select id="dir1" style="width:55px"><option>1</option><option>-1</option></select></td><td><input type="number" id="pin1" value="9" style="width:45px"></td></tr>
+          <tr><td>2 Hombro</td><td><input type="number" id="off2" value="90" style="width:55px"></td><td><select id="dir2" style="width:55px"><option>1</option><option>-1</option></select></td><td><input type="number" id="pin2" value="10" style="width:45px"></td></tr>
+          <tr><td>3 Codo</td><td><input type="number" id="off3" value="90" style="width:55px"></td><td><select id="dir3" style="width:55px"><option>1</option><option>-1</option></select></td><td><input type="number" id="pin3" value="11" style="width:45px"></td></tr>
+        </table>
+        <div class="help" style="margin-top:8px">Con offset = 90 el servo en 90° deja el brazo <b>vertical</b> (θ = 0, como en el diagrama). Ajusta según cómo montes los cuernos (horns) de tus servos. Mide la altura real de tu base y ponla en <b>d</b>.</div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>👁️ Vista</summary>
+      <div class="body">
+        <label class="chk"><input type="checkbox" id="vAxes" checked> Mostrar marcos de referencia D-H {0}…{3}</label>
+        <label class="chk"><input type="checkbox" id="vTrail" checked> Dibujar trayectoria del efector</label>
+        <label class="chk"><input type="checkbox" id="vWork"> Mostrar espacio de trabajo alcanzable</label>
+        <label class="chk"><input type="checkbox" id="vServos" checked> Mostrar servomotores</label>
+        <div class="btns"><button id="clearTrail">Borrar trayectoria</button></div>
+        <div class="help" style="margin-top:10px">
+          <b>Teclado:</b> <kbd>Q</kbd>/<kbd>A</kbd> base · <kbd>W</kbd>/<kbd>S</kbd> hombro · <kbd>E</kbd>/<kbd>D</kbd> codo · <kbd>Espacio</kbd> guardar pose<br>
+          <b>Ratón:</b> clic izq. girar · clic der. desplazar · rueda zoom<br>
+          Ejes: <span style="color:#ff5555">x rojo</span>, <span style="color:#55ff55">y verde</span>, <span style="color:#5599ff">z azul</span>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <div id="view">
+    <div id="hud"></div>
+    <div id="warn">⚠ ¡El brazo choca con la mesa (z &lt; 0)!</div>
+    <div id="camBtns">
+      <button data-cam="iso">3D</button><button data-cam="front">Frente</button><button data-cam="side">Lado</button><button data-cam="top">Arriba</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal"><div class="box">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px"><b id="modalTitle">Código</b><div class="btns" style="margin:0"><button id="copyBtn" class="primary">Copiar</button><button id="closeModal">Cerrar</button></div></div>
+  <textarea id="modalText" spellcheck="false"></textarea>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const $ = id => document.getElementById(id);
+const DEG = Math.PI / 180;
+
+// ---------------- Parámetros del robot (de SOLUCIÓN.pdf) ----------------
+const P = { d: 40, d0: 36, a1: 15, a2: 120, a3: 90 };
+const d1 = () => P.d0 + P.d;
+const map = [{ off: 90, dir: 1 }, { off: 90, dir: 1 }, { off: 90, dir: 1 }];
+const servoToTheta = (i, s) => map[i].dir * (s - map[i].off);
+const thetaToServo = (i, t) => map[i].off + map[i].dir * t;
+
+// Estado: ángulos de servo actuales (animados) y objetivo
+const cur = [90, 90, 90];
+const tgt = [90, 90, 90];
+let speed = 120;
+
+// Tabla D-H: [θ, d, a, α]
+function dhRows(t1, t2, t3) {
+  return [
+    [t1, d1(), P.a1, -90],
+    [t2 - 90, 0, P.a2, 0],
+    [t3, 0, P.a3, 0],
+  ];
+}
+function dhMatrix(th, d, a, al) {
+  const ct = Math.cos(th * DEG), st = Math.sin(th * DEG), ca = Math.cos(al * DEG), sa = Math.sin(al * DEG);
+  return new THREE.Matrix4().set(
+    ct, -st * ca, st * sa, a * ct,
+    st, ct * ca, -ct * sa, a * st,
+    0, sa, ca, d,
+    0, 0, 0, 1);
+}
+// Cinemática directa (ecuaciones del PDF)
+function fk(t1, t2, t3) {
+  const S = P.a3 * Math.sin((t2 + t3) * DEG) + P.a2 * Math.sin(t2 * DEG) + P.a1;
+  return {
+    x: Math.cos(t1 * DEG) * S,
+    y: Math.sin(t1 * DEG) * S,
+    z: P.a3 * Math.cos((t2 + t3) * DEG) + P.a2 * Math.cos(t2 * DEG) + d1(),
+    elbowZ: P.a2 * Math.cos(t2 * DEG) + d1(),
+  };
+}
+const wrap = a => { a = ((a + 180) % 360 + 360) % 360 - 180; return a; };
+
+// Cinemática inversa: devuelve la mejor solución dentro de 0..180 en los servos
+function ik(x, y, z, pref) {
+  const rho = Math.hypot(x, y), h = z - d1();
+  const base = Math.atan2(y, x) / DEG;
+  const all = [];
+  for (const flip of [false, true]) {
+    const t1 = flip ? wrap(base + 180) : base;
+    const v = flip ? -rho - P.a1 : rho - P.a1;
+    const u = h;
+    const D = (u * u + v * v - P.a2 ** 2 - P.a3 ** 2) / (2 * P.a2 * P.a3);
+    if (Math.abs(D) > 1 + 1e-9) continue;
+    const pair = [];
+    for (const sg of [1, -1]) {
+      const t3r = sg * Math.acos(Math.max(-1, Math.min(1, D)));
+      const t2r = Math.atan2(v, u) - Math.atan2(P.a3 * Math.sin(t3r), P.a2 + P.a3 * Math.cos(t3r));
+      const th = [t1, wrap(t2r / DEG), wrap(t3r / DEG)];
+      const sv = th.map((t, i) => thetaToServo(i, t));
+      pair.push({ th, sv, elbowZ: fk(...th).elbowZ });
+    }
+    pair.sort((A, B) => B.elbowZ - A.elbowZ); // [0]=codo arriba, [1]=codo abajo
+    pair[0].up = true; pair[1].up = false;
+    all.push(...pair);
+  }
+  if (!all.length) return { error: 'El punto está fuera del alcance del brazo.' };
+  const valid = all.filter(s => s.sv.every(v => v >= -0.01 && v <= 180.01));
+  if (!valid.length) return { error: 'Existe solución matemática, pero los servos tendrían que salir del rango 0°–180°.', all };
+  valid.forEach(s => {
+    s.cost = s.sv.reduce((acc, v, i) => acc + Math.abs(v - cur[i]), 0) + ((pref === 'up') !== s.up ? 1000 : 0);
+  });
+  valid.sort((A, B) => A.cost - B.cost);
+  return { sol: valid[0] };
+}
+
+// ---------------- Escena 3D ----------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.style.position = 'absolute';
+labelRenderer.domElement.style.top = '0';
+labelRenderer.domElement.style.pointerEvents = 'none';
+view.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2029);
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
+camera.up.set(0, 0, 1);               // Z hacia arriba (como en robótica)
+camera.position.set(420, -380, 330);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 120);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xdde8ff, 0x303030, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(250, -200, 500);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -400, right: 400, top: 400, bottom: -400, near: 10, far: 1500 });
+scene.add(sun);
+
+// Mesa + cuadrícula (cada cuadro = 20 mm)
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 1 }));
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(600, 30, 0x4a5568, 0x2f3846);
+grid.rotation.x = Math.PI / 2; grid.position.z = 0.2;
+scene.add(grid);
+
+// Materiales
+const M = {
+  base: new THREE.MeshStandardMaterial({ color: 0xc8cbd0, roughness: .7 }),
+  blue: new THREE.MeshStandardMaterial({ color: 0x2f7fc4, roughness: .5 }),
+  blue2: new THREE.MeshStandardMaterial({ color: 0x3d95dd, roughness: .5 }),
+  blue3: new THREE.MeshStandardMaterial({ color: 0x5fb0ee, roughness: .5 }),
+  servo: new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: .6 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0xbfc5cc, metalness: .8, roughness: .3 }),
+  ee: new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0x551010 }),
+};
+function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m;
+}
+function cyl(r, h, mat, axis = 'z', x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32), mat);
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  if (axis === 'x') m.rotation.z = Math.PI / 2;
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m;
+}
+function label(text, color) {
+  const el = document.createElement('div'); el.className = 'lbl'; el.textContent = text; el.style.borderLeft = `3px solid ${color}`;
+  return new CSS2DObject(el);
+}
+
+const servoMeshes = [];
+const baseG = new THREE.Group(); scene.add(baseG);
+const waistG = new THREE.Group(); scene.add(waistG);
+const frames = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); g.matrixAutoUpdate = false; scene.add(g); return g; });
+const axesGroups = [];
+
+function clearGroup(g) { while (g.children.length) g.remove(g.children[0]); }
+
+function buildRobot() {
+  [baseG, waistG, ...frames].forEach(clearGroup);
+  servoMeshes.length = 0; axesGroups.length = 0;
+  const D = P.d, D1 = d1();
+  // Base fija
+  if (D > 0.5) baseG.add(box(100, 100, D, M.base, 0, 0, D / 2));
+  // Cintura (gira con θ1)
+  waistG.add(cyl(42, 10, M.blue, 'z', 0, 0, D + 5));
+  const plateH = D1 + 18 - (D + 10);
+  for (const sy of [-1, 1]) waistG.add(box(36, 6, plateH, M.blue, P.a1, sy * 24, D + 10 + plateH / 2));
+  waistG.add(box(36, 54, 6, M.blue, P.a1, 0, D + 13));
+  const s2 = box(40, 30, 20, M.servo, P.a1 - 8, -42, D1); servoMeshes.push(s2); waistG.add(s2);
+  // Brazo (eslabón 2) en el marco {2}
+  const f2 = frames[2];
+  f2.add(box(P.a2, 30, 20, M.blue2, -P.a2 / 2, 0, 0));
+  f2.add(cyl(15, 20, M.blue2, 'z', -P.a2, 0, 0));
+  f2.add(cyl(15, 20, M.blue2, 'z', 0, 0, 0));
+  f2.add(cyl(6, 64, M.metal, 'z', -P.a2, 0, 0));
+  f2.add(cyl(6, 50, M.metal, 'z', 0, 0, 0));
+  const s3 = box(20, 40, 30, M.servo, 0, -6, -28); servoMeshes.push(s3); f2.add(s3);
+  // Antebrazo (eslabón 3) en el marco {3}
+  const f3 = frames[3];
+  f3.add(box(P.a3, 24, 14, M.blue3, -P.a3 / 2, 0, 18));
+  f3.add(cyl(12, 14, M.blue3, 'z', -P.a3, 0, 18));
+  f3.add(cyl(12, 14, M.blue3, 'z', 0, 0, 18));
+  const ee = new THREE.Mesh(new THREE.SphereGeometry(7, 24, 16), M.ee); ee.castShadow = true; f3.add(ee);
+  // Servo de la base (dentro de la base)
+  if (D > 0.5) { const s1 = box(40, 20, Math.min(36, D), M.servo, 0, 0, D - Math.min(36, D) / 2 + 0.5); servoMeshes.push(s1); baseG.add(s1); }
+  // Marcos D-H
+  const cols = ['#ffffff', '#ffb020', '#3d8bfd', '#2ecc71'];
+  frames.forEach((f, i) => {
+    const g = new THREE.Group();
+    const ax = new THREE.AxesHelper(i === 0 ? 70 : 45); ax.material.depthTest = false; ax.renderOrder = 10; g.add(ax);
+    const l = label(`{${i}}`, cols[i]); l.position.set(6, 6, 6); g.add(l);
+    f.add(g); axesGroups.push(g);
+  });
+  applyViewToggles();
+}
+
+// Trayectoria del efector
+const TRAIL_N = 4000;
+const trailPos = new Float32Array(TRAIL_N * 3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+trailGeo.setDrawRange(0, 0);
+const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xffd23f }));
+trail.frustumCulled = false;
+scene.add(trail);
+let trailCount = 0; const lastTrail = new THREE.Vector3(1e9, 0, 0);
+function pushTrail(p) {
+  if (lastTrail.distanceTo(p) < 1) return;
+  lastTrail.copy(p);
+  if (trailCount >= TRAIL_N) { trailPos.copyWithin(0, 3); trailCount--; }
+  trailPos.set([p.x, p.y, p.z], trailCount * 3); trailCount++;
+  trailGeo.setDrawRange(0, trailCount); trailGeo.attributes.position.needsUpdate = true;
+}
+function clearTrail() { trailCount = 0; trailGeo.setDrawRange(0, 0); lastTrail.set(1e9, 0, 0); }
+
+// Marcador de objetivo IK
+const targetMk = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 12), new THREE.MeshBasicMaterial({ color: 0x00ff88, wireframe: true }));
+targetMk.visible = false; scene.add(targetMk);
+
+// Espacio de trabajo
+let workPts = null;
+function buildWorkspace() {
+  if (workPts) { scene.remove(workPts); workPts.geometry.dispose(); }
+  const pos = [], col = [], c = new THREE.Color();
+  for (let a = 0; a <= 180; a += 10) for (let b = 0; b <= 180; b += 5) for (let e = 0; e <= 180; e += 5) {
+    const p = fk(servoToTheta(0, a), servoToTheta(1, b), servoToTheta(2, e));
+    pos.push(p.x, p.y, p.z);
+    if (p.z < 0 || p.elbowZ < 0) c.set(0xff4040); else c.setHSL(0.6 - Math.min(1, p.z / 300) * 0.6, 0.8, 0.55);
+    col.push(c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  workPts = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.2, vertexColors: true, transparent: true, opacity: .55 }));
+  workPts.visible = $('vWork').checked;
+  scene.add(workPts);
+}
+
+// ---------------- Actualización del brazo ----------------
+let lastUI = '';
+function updateArm() {
+  const th = cur.map((s, i) => servoToTheta(i, s));
+  const rows = dhRows(...th);
+  const A = rows.map(r => dhMatrix(...r));
+  const T1 = A[0].clone(), T2 = T1.clone().multiply(A[1]), T3 = T2.clone().multiply(A[2]);
+  frames[0].matrix.identity(); frames[1].matrix.copy(T1); frames[2].matrix.copy(T2); frames[3].matrix.copy(T3);
+  frames.forEach(f => f.matrixWorldNeedsUpdate = true);
+  waistG.rotation.z = th[0] * DEG;
+
+  const p = fk(...th);
+  const pv = new THREE.Vector3(p.x, p.y, p.z);
+  if ($('vTrail').checked) pushTrail(pv);
+
+  const key = cur.map(v => v.toFixed(2)).join() + P.d;
+  if (key === lastUI) return;
+  lastUI = key;
+  $('px').textContent = p.x.toFixed(1); $('py').textContent = p.y.toFixed(1); $('pz').textContent = p.z.toFixed(1);
+  th.forEach((t, i) => $('th' + (i + 1)).textContent = `θ${'₁₂₃'[i]} = ${t.toFixed(1)}°`);
+  $('warn').style.display = (p.z < 0 || p.elbowZ < 0) ? 'block' : 'none';
+  $('hud').innerHTML =
+    `<span style="color:var(--j1)">S1 base  </span> ${cur[0].toFixed(1).padStart(6)}°<br>` +
+    `<span style="color:var(--j2)">S2 hombro</span> ${cur[1].toFixed(1).padStart(6)}°<br>` +
+    `<span style="color:var(--j3)">S3 codo  </span> ${cur[2].toFixed(1).padStart(6)}°<br>` +
+    `<span class="muted">x,y,z</span> (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) mm`;
+  // Tabla D-H
+  const sym = ['θ₁', 'θ₂ − 90', 'θ₃'];
+  $('dhTable').innerHTML = '<tr><th>Link</th><th>θᵢ</th><th>dᵢ</th><th>αᵢ</th><th>aᵢ</th><th>θᵢ actual</th></tr>' +
+    rows.map((r, i) => `<tr><td>${i + 1}</td><td>${sym[i]}</td><td>${i === 0 ? '36 + d = ' + r[1].toFixed(0) : 0}</td><td>${r[3]}°</td><td>${r[2]}</td><td>${r[0].toFixed(1)}°</td></tr>`).join('');
+  const e = T3.elements; // column-major
+  let html = '';
+  for (let r = 0; r < 4; r++) { html += '<tr>'; for (let c = 0; c < 4; c++) html += `<td>${(Math.abs(e[c * 4 + r]) < 5e-4 ? 0 : e[c * 4 + r]).toFixed(3)}</td>`; html += '</tr>'; }
+  $('matTable').innerHTML = html;
+}
+
+// ---------------- UI ----------------
+function setTarget(arr, syncSliders = true) {
+  arr.forEach((v, i) => tgt[i] = Math.max(0, Math.min(180, v)));
+  if (syncSliders) for (let i = 0; i < 3; i++) { $('s' + (i + 1)).value = tgt[i].toFixed(0); $('n' + (i + 1)).value = Math.round(tgt[i]); }
+}
+for (let i = 0; i < 3; i++) {
+  const s = $('s' + (i + 1)), n = $('n' + (i + 1));
+  s.addEventListener('input', () => { n.value = s.value; tgt[i] = +s.value; stopPlay(); });
+  n.addEventListener('input', () => { const v = Math.max(0, Math.min(180, +n.value || 0)); s.value = v; tgt[i] = v; stopPlay(); });
+}
+$('speed').addEventListener('input', e => { speed = +e.target.value; $('speedTxt').textContent = speed + '°/s'; });
+$('home').onclick = () => { stopPlay(); setTarget([90, 90, 90]); };
+$('randomBtn').onclick = () => {
+  stopPlay();
+  for (let k = 0; k < 200; k++) {
+    const r = [Math.random() * 180, Math.random() * 180, Math.random() * 180].map(Math.round);
+    const p = fk(...r.map((v, i) => servoToTheta(i, v)));
+    if (p.z > 5 && p.elbowZ > 5) { setTarget(r); return; }
+  }
+};
+
+// IK
+$('ikGo').onclick = () => {
+  stopPlay();
+  const x = +$('ikx').value, y = +$('iky').value, z = +$('ikz').value;
+  targetMk.position.set(x, y, z); targetMk.visible = true;
+  const r = ik(x, y, z, $('elbow').value);
+  const m = $('ikMsg');
+  if (r.error) { m.className = 'msg err'; m.textContent = '✖ ' + r.error; return; }
+  const s = r.sol;
+  setTarget(s.sv);
+  const chk = fk(...s.th);
+  m.className = 'msg ok';
+  m.innerHTML = `✔ Servos: S1 = ${s.sv[0].toFixed(1)}°, S2 = ${s.sv[1].toFixed(1)}°, S3 = ${s.sv[2].toFixed(1)}°<br>` +
+    `<span class="muted">θ = (${s.th.map(t => t.toFixed(1)).join('°, ')}°) · ${s.up ? 'codo arriba' : 'codo abajo'} · verificación FK: (${chk.x.toFixed(1)}, ${chk.y.toFixed(1)}, ${chk.z.toFixed(1)})</span>`;
+};
+$('ikCur').onclick = () => {
+  const p = fk(...cur.map((s, i) => servoToTheta(i, s)));
+  $('ikx').value = p.x.toFixed(1); $('iky').value = p.y.toFixed(1); $('ikz').value = p.z.toFixed(1);
+};
+
+// Secuencia de poses
+let poses = JSON.parse(localStorage.getItem('brazo_poses') || '[]');
+let playing = false, playIdx = 0, waitUntil = 0;
+function savePoses() { localStorage.setItem('brazo_poses', JSON.stringify(poses)); }
+function renderPoses() {
+  $('poses').innerHTML = poses.map((p, i) => {
+    const q = fk(...p.map((s, j) => servoToTheta(j, s)));
+    return `<li data-i="${i}" class="${playing && i === playIdx ? 'active' : ''}"><span>#${i + 1} (${p.map(v => Math.round(v)).join(', ')}) <span class="muted">→ ${q.x.toFixed(0)},${q.y.toFixed(0)},${q.z.toFixed(0)}</span></span><button data-del="${i}">✕</button></li>`;
+  }).join('') || '<li class="muted" style="cursor:default">Sin poses. Mueve el brazo y pulsa “Guardar pose”.</li>';
+}
+$('poses').addEventListener('click', e => {
+  const del = e.target.dataset.del;
+  if (del !== undefined) { poses.splice(+del, 1); savePoses(); renderPoses(); e.stopPropagation(); return; }
+  const li = e.target.closest('li[data-i]');
+  if (li) { stopPlay(); setTarget(poses[+li.dataset.i]); }
+});
+function addPose() { poses.push(tgt.map(v => Math.round(v))); savePoses(); renderPoses(); }
+$('addPose').onclick = addPose;
+$('clearPoses').onclick = () => { if (confirm('¿Borrar todas las poses?')) { poses = []; savePoses(); stopPlay(); renderPoses(); } };
+function stopPlay() { if (!playing) return; playing = false; $('play').textContent = '▶ Reproducir'; renderPoses(); }
+$('play').onclick = () => {
+  if (playing) return stopPlay();
+  if (!poses.length) return;
+  playing = true; playIdx = 0; waitUntil = 0; setTarget(poses[0]);
+  $('play').textContent = '⏹ Detener'; renderPoses();
+};
+
+// Exportar
+function showModal(title, text) { $('modalTitle').textContent = title; $('modalText').value = text; $('modal').style.display = 'flex'; }
+$('closeModal').onclick = () => $('modal').style.display = 'none';
+$('copyBtn').onclick = () => { navigator.clipboard.writeText($('modalText').value); $('copyBtn').textContent = '¡Copiado!'; setTimeout(() => $('copyBtn').textContent = 'Copiar', 1200); };
+$('exportPy').onclick = () => {
+  const list = poses.length ? poses : [tgt.map(Math.round)];
+  const pins = [1, 2, 3].map(i => +$('pin' + i).value);
+  const pausa = (+$('pause').value / 1000).toFixed(2);
+  showModal('Código Python (pyFirmata2)', `# Rutina generada con el Emulador 3D del brazo robótico
+# Requiere: pip install pyfirmata2   y   StandardFirmata cargado en el Arduino
+from pyfirmata2 import Arduino
+import time
+
+PUERTO = Arduino.AUTODETECT      # o por ejemplo 'COM3'
+PAUSA = ${pausa}                    # segundos entre poses
+
+board = Arduino(PUERTO)
+base   = board.get_pin('d:${pins[0]}:s')   # Servo 1 - theta1
+hombro = board.get_pin('d:${pins[1]}:s')   # Servo 2 - theta2
+codo   = board.get_pin('d:${pins[2]}:s')   # Servo 3 - theta3
+
+# (servo1, servo2, servo3) en grados 0..180
+poses = [
+${list.map((p, i) => `    (${p.map(v => Math.round(v)).join(', ')}),   # pose ${i + 1}`).join('\n')}
+]
+
+def escribir(ang):
+    base.write(ang[0]); hombro.write(ang[1]); codo.write(ang[2])
+
+def mover_suave(actual, destino, pasos=40, espera=0.02):
+    """Interpola para que el brazo no se mueva de golpe."""
+    for k in range(1, pasos + 1):
+        escribir([a + (b - a) * k / pasos for a, b in zip(actual, destino)])
+        time.sleep(espera)
+    return destino
+
+actual = poses[0]
+escribir(actual)
+time.sleep(1)
+try:
+    for p in poses:
+        actual = mover_suave(actual, p)
+        time.sleep(PAUSA)
+finally:
+    board.exit()
+`);
+};
+$('exportCsv').onclick = () => {
+  const list = poses.length ? poses : [tgt.map(Math.round)];
+  showModal('CSV de poses', 'pose,servo1,servo2,servo3,theta1,theta2,theta3,x,y,z\n' + list.map((p, i) => {
+    const th = p.map((s, j) => servoToTheta(j, s)); const q = fk(...th);
+    return [i + 1, ...p, ...th.map(t => t.toFixed(1)), q.x.toFixed(2), q.y.toFixed(2), q.z.toFixed(2)].join(',');
+  }).join('\n'));
+};
+
+// Configuración
+function readConfig() {
+  P.d = +$('cfg_d').value || 0; P.d0 = +$('cfg_d0').value || 0;
+  P.a1 = +$('cfg_a1').value || 0; P.a2 = +$('cfg_a2').value || 1; P.a3 = +$('cfg_a3').value || 1;
+  for (let i = 0; i < 3; i++) { map[i].off = +$('off' + (i + 1)).value; map[i].dir = +$('dir' + (i + 1)).value; }
+  buildRobot(); clearTrail(); lastUI = ''; renderPoses();
+  if (workPts) buildWorkspace();
+}
+['cfg_d', 'cfg_d0', 'cfg_a1', 'cfg_a2', 'cfg_a3', 'off1', 'off2', 'off3', 'dir1', 'dir2', 'dir3'].forEach(id => $(id).addEventListener('change', readConfig));
+
+// Vista
+function applyViewToggles() {
+  axesGroups.forEach(g => g.visible = $('vAxes').checked);
+  servoMeshes.forEach(m => m.visible = $('vServos').checked);
+  trail.visible = $('vTrail').checked;
+  if (workPts) workPts.visible = $('vWork').checked;
+}
+['vAxes', 'vServos', 'vTrail'].forEach(id => $(id).addEventListener('change', applyViewToggles));
+$('vWork').addEventListener('change', () => { if (!workPts) buildWorkspace(); applyViewToggles(); });
+$('clearTrail').onclick = clearTrail;
+const cams = { iso: [420, -380, 330], front: [0, -600, 130], side: [600, 0, 130], top: [0.01, 0, 700] };
+document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => {
+  camera.position.set(...cams[b.dataset.cam]); controls.target.set(0, 0, b.dataset.cam === 'top' ? 0 : 120); controls.update();
+});
+
+// Teclado
+const keys = { q: [0, 1], a: [0, -1], w: [1, 1], s: [1, -1], e: [2, 1], d: [2, -1] };
+window.addEventListener('keydown', ev => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  const k = keys[ev.key.toLowerCase()];
+  if (k) { stopPlay(); const t = [...tgt]; t[k[0]] += k[1] * 2; setTarget(t); }
+  if (ev.code === 'Space') { ev.preventDefault(); addPose(); }
+});
+
+// Redimensionar
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); labelRenderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+// ---------------- Bucle principal ----------------
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  let moving = false;
+  for (let i = 0; i < 3; i++) {
+    const diff = tgt[i] - cur[i], step = speed * dt;
+    if (Math.abs(diff) > step) { cur[i] += Math.sign(diff) * step; moving = true; } else cur[i] = tgt[i];
+  }
+  if (playing && !moving) {
+    if (!waitUntil) waitUntil = now + (+$('pause').value || 0);
+    else if (now >= waitUntil) {
+      waitUntil = 0; playIdx++;
+      if (playIdx >= poses.length) { if ($('loopChk').checked) playIdx = 0; else { stopPlay(); } }
+      if (playing) { setTarget(poses[playIdx]); renderPoses(); }
+    }
+  }
+  updateArm();
+  controls.update();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+buildRobot();
+renderPoses();
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

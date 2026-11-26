@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor 3D en Vivo – JARVIS Brazo Robótico 3 GDL</title>
+<style>
+  :root{
+    --bg:#11151c; --panel:#171c25; --line:#2c3545;
+    --txt:#e6ebf2; --muted:#8f9bb0; --acc:#3d8bfd; --ok:#2ecc71; --warn:#ff5c5c;
+    --j1:#ffb020; --j2:#3d8bfd; --j3:#2ecc71;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;background:var(--bg);color:var(--txt);font-family:Segoe UI,Roboto,Arial,sans-serif;font-size:13px;overflow:hidden}
+  #view{position:relative;width:100%;height:100%}
+  button{background:#2a3446;color:var(--txt);border:1px solid #3a465c;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+  button:hover{background:#34405a}
+  #hud{position:absolute;top:10px;right:10px;background:rgba(15,19,26,.85);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-family:Consolas,monospace;font-size:12px;pointer-events:none;line-height:1.6}
+  #status{position:absolute;top:10px;left:10px;background:rgba(15,19,26,.85);border:1px solid var(--line);border-radius:8px;padding:6px 11px;font-size:12px;display:flex;align-items:center;gap:8px}
+  #dot{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block}
+  #dot.off{background:var(--warn)}
+  #warn{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--warn);color:#fff;padding:6px 14px;border-radius:6px;font-weight:600;display:none}
+  #camBtns{position:absolute;bottom:10px;right:10px;display:flex;gap:6px}
+  #viewOpts{position:absolute;bottom:10px;left:10px;background:rgba(15,19,26,.85);border:1px solid var(--line);border-radius:8px;padding:7px 11px;display:flex;gap:10px;align-items:center;font-size:12px}
+  #viewOpts label{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none}
+  .lbl{color:#fff;font:600 11px Consolas,monospace;background:rgba(0,0,0,.55);padding:1px 4px;border-radius:3px}
+  .muted{color:var(--muted)}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="view">
+  <div id="status"><span id="dot"></span><span id="statusTxt">Conectado a JARVIS</span></div>
+  <div id="hud"></div>
+  <div id="warn">⚠ ¡El brazo choca con la mesa (z &lt; 0)!</div>
+  <div id="viewOpts">
+    <label><input type="checkbox" id="vAxes" checked> Ejes D-H</label>
+    <label><input type="checkbox" id="vTrail" checked> Trayectoria</label>
+    <label><input type="checkbox" id="vServos" checked> Servos</label>
+    <button id="clearTrail">Limpiar trazo</button>
+  </div>
+  <div id="camBtns">
+    <button data-cam="iso">3D</button>
+    <button data-cam="front">Frente</button>
+    <button data-cam="side">Lado</button>
+    <button data-cam="top">Arriba</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const $ = id => document.getElementById(id);
+const DEG = Math.PI / 180;
+
+// ---------------- Parámetros del robot (de SOLUCIÓN.pdf) ----------------
+const P = { d: 40, d0: 36, a1: 15, a2: 120, a3: 90 };
+const d1 = () => P.d0 + P.d;
+const map = [{ off: 90, dir: 1 }, { off: 90, dir: 1 }, { off: 90, dir: -1 }];
+const servoToTheta = (i, s) => map[i].dir * (s - map[i].off);
+
+// Estado: ángulos de servo actuales (animados) y objetivo (recibidos de JARVIS)
+const cur = [90, 90, 90];
+const tgt = [90, 90, 90];
+const speed = 180; // °/s para animación suave
+
+function dhRows(t1, t2, t3) {
+  return [
+    [t1, d1(), P.a1, -90],
+    [t2 - 90, 0, P.a2, 0],
+    [t3, 0, P.a3, 0],
+  ];
+}
+function dhMatrix(th, d, a, al) {
+  const ct = Math.cos(th * DEG), st = Math.sin(th * DEG), ca = Math.cos(al * DEG), sa = Math.sin(al * DEG);
+  return new THREE.Matrix4().set(
+    ct, -st * ca, st * sa, a * ct,
+    st, ct * ca, -ct * sa, a * st,
+    0, sa, ca, d,
+    0, 0, 0, 1);
+}
+function fk(t1, t2, t3) {
+  const S = P.a3 * Math.sin((t2 + t3) * DEG) + P.a2 * Math.sin(t2 * DEG) + P.a1;
+  return {
+    x: Math.cos(t1 * DEG) * S,
+    y: Math.sin(t1 * DEG) * S,
+    z: P.a3 * Math.cos((t2 + t3) * DEG) + P.a2 * Math.cos(t2 * DEG) + d1(),
+    elbowZ: P.a2 * Math.cos(t2 * DEG) + d1(),
+  };
+}
+
+// ---------------- Escena 3D ----------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.style.position = 'absolute';
+labelRenderer.domElement.style.top = '0';
+labelRenderer.domElement.style.pointerEvents = 'none';
+view.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2029);
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+camera.position.set(420, -380, 330);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 120);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xdde8ff, 0x303030, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(250, -200, 500);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -400, right: 400, top: 400, bottom: -400, near: 10, far: 1500 });
+scene.add(sun);
+
+// Mesa + cuadrícula (cada cuadro = 20 mm)
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ color: 0x232a35, roughness: 1 }));
+floor.receiveShadow = true;
+scene.add(floor);
+const grid = new THREE.GridHelper(600, 30, 0x4a5568, 0x2f3846);
+grid.rotation.x = Math.PI / 2; grid.position.z = 0.2;
+scene.add(grid);
+
+// Materiales
+const M = {
+  base: new THREE.MeshStandardMaterial({ color: 0xc8cbd0, roughness: .7 }),
+  blue: new THREE.MeshStandardMaterial({ color: 0x2f7fc4, roughness: .5 }),
+  blue2: new THREE.MeshStandardMaterial({ color: 0x3d95dd, roughness: .5 }),
+  blue3: new THREE.MeshStandardMaterial({ color: 0x5fb0ee, roughness: .5 }),
+  servo: new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: .6 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0xbfc5cc, metalness: .8, roughness: .3 }),
+  ee: new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0x551010 }),
+};
+function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m;
+}
+function cyl(r, h, mat, axis = 'z', x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32), mat);
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  if (axis === 'x') m.rotation.z = Math.PI / 2;
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m;
+}
+function label(text, color) {
+  const el = document.createElement('div'); el.className = 'lbl'; el.textContent = text; el.style.borderLeft = `3px solid ${color}`;
+  return new CSS2DObject(el);
+}
+
+const servoMeshes = [];
+const baseG = new THREE.Group(); scene.add(baseG);
+const waistG = new THREE.Group(); scene.add(waistG);
+const frames = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); g.matrixAutoUpdate = false; scene.add(g); return g; });
+const axesGroups = [];
+
+function clearGroup(g) { while (g.children.length) g.remove(g.children[0]); }
+
+function buildRobot() {
+  [baseG, waistG, ...frames].forEach(clearGroup);
+  servoMeshes.length = 0; axesGroups.length = 0;
+  const D = P.d, D1 = d1();
+  // Base fija
+  if (D > 0.5) baseG.add(box(100, 100, D, M.base, 0, 0, D / 2));
+  // Cintura (gira con θ1)
+  waistG.add(cyl(42, 10, M.blue, 'z', 0, 0, D + 5));
+  const plateH = D1 + 18 - (D + 10);
+  for (const sy of [-1, 1]) waistG.add(box(36, 6, plateH, M.blue, P.a1, sy * 24, D + 10 + plateH / 2));
+  waistG.add(box(36, 54, 6, M.blue, P.a1, 0, D + 13));
+  const s2 = box(40, 30, 20, M.servo, P.a1 - 8, -42, D1); servoMeshes.push(s2); waistG.add(s2);
+  // Brazo (eslabón 2) en el marco {2}
+  const f2 = frames[2];
+  f2.add(box(P.a2, 30, 20, M.blue2, -P.a2 / 2, 0, 0));
+  f2.add(cyl(15, 20, M.blue2, 'z', -P.a2, 0, 0));
+  f2.add(cyl(15, 20, M.blue2, 'z', 0, 0, 0));
+  f2.add(cyl(6, 64, M.metal, 'z', -P.a2, 0, 0));
+  f2.add(cyl(6, 50, M.metal, 'z', 0, 0, 0));
+  const s3 = box(20, 40, 30, M.servo, 0, -6, -28); servoMeshes.push(s3); f2.add(s3);
+  // Antebrazo (eslabón 3) en el marco {3}
+  const f3 = frames[3];
+  f3.add(box(P.a3, 24, 14, M.blue3, -P.a3 / 2, 0, 18));
+  f3.add(cyl(12, 14, M.blue3, 'z', -P.a3, 0, 18));
+  f3.add(cyl(12, 14, M.blue3, 'z', 0, 0, 18));
+  const ee = new THREE.Mesh(new THREE.SphereGeometry(7, 24, 16), M.ee); ee.castShadow = true; f3.add(ee);
+  // Servo de la base
+  if (D > 0.5) { const s1 = box(40, 20, Math.min(36, D), M.servo, 0, 0, D - Math.min(36, D) / 2 + 0.5); servoMeshes.push(s1); baseG.add(s1); }
+  // Marcos D-H
+  const cols = ['#ffffff', '#ffb020', '#3d8bfd', '#2ecc71'];
+  frames.forEach((f, i) => {
+    const g = new THREE.Group();
+    const ax = new THREE.AxesHelper(i === 0 ? 70 : 45); ax.material.depthTest = false; ax.renderOrder = 10; g.add(ax);
+    const l = label(`{${i}}`, cols[i]); l.position.set(6, 6, 6); g.add(l);
+    f.add(g); axesGroups.push(g);
+  });
+  applyViewToggles();
+}
+
+// Trayectoria del efector
+const TRAIL_N = 4000;
+const trailPos = new Float32Array(TRAIL_N * 3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+trailGeo.setDrawRange(0, 0);
+const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xffd23f }));
+trail.frustumCulled = false;
+scene.add(trail);
+let trailCount = 0; const lastTrail = new THREE.Vector3(1e9, 0, 0);
+function pushTrail(p) {
+  if (lastTrail.distanceTo(p) < 1) return;
+  lastTrail.copy(p);
+  if (trailCount >= TRAIL_N) { trailPos.copyWithin(0, 3); trailCount--; }
+  trailPos.set([p.x, p.y, p.z], trailCount * 3); trailCount++;
+  trailGeo.setDrawRange(0, trailCount); trailGeo.attributes.position.needsUpdate = true;
+}
+function clearTrail() { trailCount = 0; trailGeo.setDrawRange(0, 0); lastTrail.set(1e9, 0, 0); }
+
+// ---------------- Actualización del brazo ----------------
+let lastUI = '';
+function updateArm() {
+  const th = cur.map((s, i) => servoToTheta(i, s));
+  const rows = dhRows(...th);
+  const A = rows.map(r => dhMatrix(...r));
+  const T1 = A[0].clone(), T2 = T1.clone().multiply(A[1]), T3 = T2.clone().multiply(A[2]);
+  frames[0].matrix.identity(); frames[1].matrix.copy(T1); frames[2].matrix.copy(T2); frames[3].matrix.copy(T3);
+  frames.forEach(f => f.matrixWorldNeedsUpdate = true);
+  waistG.rotation.z = th[0] * DEG;
+
+  const p = fk(...th);
+  const pv = new THREE.Vector3(p.x, p.y, p.z);
+  if ($('vTrail').checked) pushTrail(pv);
+
+  const key = cur.map(v => v.toFixed(1)).join();
+  if (key === lastUI) return;
+  lastUI = key;
+  $('warn').style.display = (p.z < 0 || p.elbowZ < 0) ? 'block' : 'none';
+  $('hud').innerHTML =
+    `<span style="color:var(--j1)">S1 base  </span> ${cur[0].toFixed(1).padStart(6)}°<br>` +
+    `<span style="color:var(--j2)">S2 hombro</span> ${cur[1].toFixed(1).padStart(6)}°<br>` +
+    `<span style="color:var(--j3)">S3 codo  </span> ${cur[2].toFixed(1).padStart(6)}°<br>` +
+    `<span class="muted">x,y,z</span> (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) mm`;
+}
+
+// ---------------- Sincronización en vivo con JARVIS ----------------
+async function syncFromJarvis() {
+  try {
+    const res = await fetch('/estado', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    tgt[0] = Math.max(0, Math.min(180, Number(data.s1)));
+    tgt[1] = Math.max(0, Math.min(180, Number(data.s2)));
+    tgt[2] = Math.max(0, Math.min(180, Number(data.s3)));
+    $('dot').classList.remove('off');
+    $('statusTxt').textContent = 'Sincronizado con JARVIS';
+  } catch {
+    $('dot').classList.add('off');
+    $('statusTxt').textContent = 'Desconectado de JARVIS';
+  }
+}
+setInterval(syncFromJarvis, 100);
+syncFromJarvis();
+
+// Controles de vista y cámara
+function applyViewToggles() {
+  axesGroups.forEach(g => g.visible = $('vAxes').checked);
+  servoMeshes.forEach(m => m.visible = $('vServos').checked);
+  trail.visible = $('vTrail').checked;
+}
+['vAxes', 'vServos', 'vTrail'].forEach(id => $(id).addEventListener('change', applyViewToggles));
+$('clearTrail').onclick = clearTrail;
+
+const cams = { iso: [420, -380, 330], front: [0, -600, 130], side: [600, 0, 130], top: [0.01, 0, 700] };
+document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => {
+  camera.position.set(...cams[b.dataset.cam]); controls.target.set(0, 0, b.dataset.cam === 'top' ? 0 : 120); controls.update();
+});
+
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); labelRenderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  for (let i = 0; i < 3; i++) {
+    const diff = tgt[i] - cur[i], step = speed * dt;
+    if (Math.abs(diff) > step) cur[i] += Math.sign(diff) * step;
+    else cur[i] = tgt[i];
+  }
+  updateArm();
+  controls.update();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+buildRobot();
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

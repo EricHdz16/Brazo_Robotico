@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emulador Físico 3D Completo – Brazo Robótico + Circuitos</title>
+<style>
+  :root{
+    --bg:#0f131a; --panel:#161b24; --card:#1d2430; --line:#2b3546;
+    --txt:#e6ebf2; --muted:#8f9bb0; --acc:#3d8bfd; --ok:#2ecc71; --warn:#ff5c5c; --amber:#ffb020;
+    --j1:#ffb020; --j2:#3d8bfd; --j3:#2ecc71;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:Segoe UI,Roboto,Arial,sans-serif;font-size:13px;overflow:hidden}
+  #app{display:flex;height:100%}
+  #panel{width:415px;min-width:390px;height:100%;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
+  .p-head{padding:10px 12px 8px;border-bottom:1px solid var(--line)}
+  .p-head h1{font-size:15.5px;margin:0}
+  .p-head small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+  .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px 10px;background:#121720;border-bottom:1px solid var(--line)}
+  .tab{background:transparent;border:1px solid transparent;color:var(--muted);padding:6px 4px;border-radius:6px;cursor:pointer;font-size:11.5px;font-weight:600;text-align:center}
+  .tab:hover{color:var(--txt);background:#1b2230}
+  .tab.active{background:var(--acc);color:#fff}
+  .tab-body{flex:1;overflow-y:auto;padding:10px 12px;display:none}
+  .tab-body.active{display:block}
+  #view{position:relative;flex:1;height:100%;overflow:hidden}
+
+  details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:10px}
+  summary{cursor:pointer;padding:8px 11px;font-weight:600;user-select:none}
+  .body{padding:4px 11px 11px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  .joint{margin:6px 0 10px}
+  .joint .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px}
+  .joint .name{font-weight:600}
+  .joint .theta{color:var(--muted);font-size:11.5px}
+  .row{display:flex;gap:8px;align-items:center}
+  input[type=range]{flex:1;accent-color:var(--acc)}
+  input[type=number],input[type=text],select{background:#0f131a;color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:5px 7px;font-size:12px}
+  input[type=number]{width:66px}
+  input[type=text]{width:100%}
+  button{background:#283244;color:var(--txt);border:1px solid #3a465c;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px}
+  button:hover{background:#334057}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.primary:hover{filter:brightness(1.1)}
+  button.danger{background:#5a2a2a;border-color:#7a3a3a}
+  button.warn{background:#664415;border-color:#8a5c1d;color:#ffd27d}
+  .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .xyz{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+  .xyz div{background:#0f131a;border-radius:6px;padding:6px}
+  .xyz b{display:block;font-size:16px;font-family:Consolas,monospace}
+  .xyz span{color:var(--muted);font-size:11px}
+  .muted{color:var(--muted)}
+  .msg{margin-top:8px;padding:7px;border-radius:6px;background:#0f131a;font-size:12px;min-height:18px}
+  .msg.ok{color:var(--ok)} .msg.err{color:var(--warn)}
+
+  /* Buscador BOM */
+  .search-wrap{position:relative;margin-bottom:8px}
+  .search-wrap input{padding-left:28px}
+  .search-wrap::before{content:"🔍";position:absolute;left:8px;top:5px;font-size:12px;opacity:.7}
+  .pills{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+  .pill{padding:3px 8px;border-radius:99px;font-size:11px;background:#10151e;border:1px solid var(--line);color:var(--muted);cursor:pointer}
+  .pill.active{background:var(--acc);border-color:var(--acc);color:#fff}
+  .bom-list{list-style:none;margin:0;padding:0;max-height:245px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;background:#11161f}
+  .bom-item{display:flex;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid #1e2532;cursor:pointer}
+  .bom-item:last-child{border-bottom:none}
+  .bom-item:hover{background:#1b2331}
+  .bom-item.active{background:#1e2d45;border-left:3px solid var(--acc)}
+  .bom-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+  .bom-title{font-weight:600;font-size:12.5px}
+  .bom-sub{font-size:11px;color:var(--muted)}
+  .bom-qty{margin-left:auto;font-family:Consolas,monospace;font-size:11px;background:#0b0e14;padding:2px 6px;border-radius:4px;color:#9fb3d1}
+
+  .inspector{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:10px}
+  .inspector h3{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:6px}
+  .badge{font-size:10.5px;padding:2px 6px;border-radius:4px;background:#0f131a;border:1px solid var(--line);color:#9fb3d1}
+  .sec-title{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:10px 0 4px;font-weight:700}
+  .conn-row{display:flex;align-items:center;gap:6px;padding:5px 7px;background:#11161f;border:1px solid #232c3b;border-radius:6px;margin-bottom:4px;font-size:11.5px;cursor:pointer}
+  .conn-row:hover{border-color:var(--acc)}
+  .wire-swatch{width:14px;height:6px;border-radius:2px;flex-shrink:0}
+  .step-list{margin:0;padding-left:16px;font-size:11.8px;line-height:1.5;color:#cfd8e6}
+  .step-list li{margin-bottom:3px}
+
+  /* Telemetría eléctrica */
+  .tele-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  .tele{background:#0f131a;border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+  .tele span{display:block;font-size:10.5px;color:var(--muted)}
+  .tele b{font-family:Consolas,monospace;font-size:15px}
+  .svg-box{background:#0b0f15;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:8px}
+  .svg-box svg{width:100%;height:auto;display:block}
+  .svg-node{cursor:pointer}
+  .svg-node:hover rect,.svg-node:hover circle{stroke:#fff;stroke-width:2}
+
+  /* Poses y tablas */
+  #poses{list-style:none;margin:8px 0 0;padding:0;max-height:150px;overflow-y:auto}
+  #poses li{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:5px;background:#0f131a;margin-bottom:4px;font-family:Consolas,monospace;font-size:11.5px;cursor:pointer}
+  #poses li.active{outline:1px solid var(--acc)}
+  #poses li button{padding:1px 7px}
+  table{border-collapse:collapse;width:100%;font-family:Consolas,monospace;font-size:11.5px}
+  td,th{border:1px solid var(--line);padding:3px 5px;text-align:center}
+  th{background:#0f131a;color:var(--muted)}
+  label.chk{display:flex;align-items:center;gap:6px;margin:4px 0;cursor:pointer}
+
+  /* Overlays en el canvas 3D */
+  #hud{position:absolute;top:10px;right:10px;background:rgba(15,19,26,.88);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-family:Consolas,monospace;font-size:11.5px;pointer-events:none;line-height:1.55}
+  #selPill{position:absolute;top:10px;left:10px;background:rgba(22,27,36,.92);border:1px solid var(--acc);border-radius:8px;padding:6px 10px;display:none;align-items:center;gap:8px;font-size:12px;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+  #warn{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--warn);color:#fff;padding:6px 14px;border-radius:6px;font-weight:600;display:none;z-index:5}
+  #explodeBar{position:absolute;bottom:10px;left:10px;background:rgba(15,19,26,.9);border:1px solid var(--line);border-radius:8px;padding:7px 11px;display:flex;align-items:center;gap:10px;font-size:12px}
+  #camBtns{position:absolute;bottom:10px;right:10px;display:flex;gap:5px;flex-wrap:wrap}
+  .lbl{color:#fff;font:600 10.5px Consolas,monospace;background:rgba(10,14,20,.78);padding:1px 5px;border-radius:3px;border:1px solid rgba(255,255,255,.15);white-space:nowrap}
+
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:20}
+  #modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;width:min(760px,92vw)}
+  #modal textarea{width:100%;height:58vh;background:#0f131a;color:#cfe3ff;border:1px solid var(--line);border-radius:6px;font-family:Consolas,monospace;font-size:12px;padding:8px}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <div class="p-head">
+      <h1>🛠️ Emulador Físico 3D – Brazo + Circuito</h1>
+      <small>Mecánica 3 GDL · Arduino UNO · 3× MG996R · Capacitores · Fuente 5V</small>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="bom">🔍 Materiales</button>
+      <button class="tab" data-tab="ctrl">🎛️ Control</button>
+      <button class="tab" data-tab="circ">⚡ Circuito</button>
+      <button class="tab" data-tab="view">💥 Despiece</button>
+    </div>
+
+    <!-- TAB 1: BUSCADOR DE MATERIALES Y CONEXIONES -->
+    <div class="tab-body active" id="tab-bom">
+      <div class="search-wrap">
+        <input type="text" id="bomSearch" placeholder="Buscar material, pin, capacitor, servo, tornillo...">
+      </div>
+      <div class="pills" id="catPills">
+        <span class="pill active" data-cat="all">Todos</span>
+        <span class="pill" data-cat="Mecánica">Mecánica</span>
+        <span class="pill" data-cat="Motores">Motores</span>
+        <span class="pill" data-cat="Electrónica">Electrónica</span>
+        <span class="pill" data-cat="Capacitores">Capacitores</span>
+        <span class="pill" data-cat="Cableado">Cableado</span>
+      </div>
+      <ul class="bom-list" id="bomList"></ul>
+
+      <div class="inspector" id="inspector">
+        <div class="muted" style="text-align:center;padding:12px 4px">
+          Haz clic en cualquier pieza del modelo 3D o de la lista para ver sus conexiones eléctricas y cómo se ensambla.
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: CONTROL DEL BRAZO Y CINEMÁTICA -->
+    <div class="tab-body" id="tab-ctrl">
+      <details open>
+        <summary>🎛️ Control de Servomotores (MG996R)</summary>
+        <div class="body">
+          <div class="joint">
+            <div class="top"><span class="name" style="color:var(--j1)">Servo 1 · Base (Pin D9)</span><span class="theta" id="th1">θ₁ = 0°</span></div>
+            <div class="row"><input type="range" id="s1" min="0" max="180" value="90"><input type="number" id="n1" min="0" max="180" value="90"></div>
+          </div>
+          <div class="joint">
+            <div class="top"><span class="name" style="color:var(--j2)">Servo 2 · Hombro (Pin D10)</span><span class="theta" id="th2">θ₂ = 0°</span></div>
+            <div class="row"><input type="range" id="s2" min="0" max="180" value="90"><input type="number" id="n2" min="0" max="180" value="90"></div>
+          </div>
+          <div class="joint">
+            <div class="top"><span class="name" style="color:var(--j3)">Servo 3 · Codo (Pin D11)</span><span class="theta" id="th3">θ₃ = 0°</span></div>
+            <div class="row"><input type="range" id="s3" min="0" max="180" value="90"><input type="number" id="n3" min="0" max="180" value="90"></div>
+          </div>
+          <div class="row"><span class="muted" style="width:110px">Velocidad</span><input type="range" id="speed" min="10" max="720" value="120"><span id="speedTxt" style="width:52px;text-align:right">120°/s</span></div>
+          <div class="btns">
+            <button id="home">🏠 Inicio (90,90,90)</button>
+            <button id="randomBtn">🎲 Pose aleatoria</button>
+          </div>
+        </div>
+      </details>
+
+      <details open>
+        <summary>📍 Cinemática Directa e Inversa</summary>
+        <div class="body">
+          <div class="xyz">
+            <div><span>x (mm)</span><b id="px">0</b></div>
+            <div><span>y (mm)</span><b id="py">0</b></div>
+            <div><span>z (mm)</span><b id="pz">0</b></div>
+          </div>
+          <div class="row" style="justify-content:space-between;margin-top:8px">
+            <label>x <input type="number" id="ikx" value="150"></label>
+            <label>y <input type="number" id="iky" value="0"></label>
+            <label>z <input type="number" id="ikz" value="100"></label>
+          </div>
+          <div class="row" style="margin-top:6px">
+            <select id="elbow" style="width:auto"><option value="up">Codo arriba</option><option value="down">Codo abajo</option></select>
+            <button class="primary" id="ikGo">Calcular y mover</button>
+            <button id="ikCur">Actual</button>
+          </div>
+          <div class="msg" id="ikMsg">Ingresa (x, y, z) para calcular θ₁, θ₂, θ₃.</div>
+        </div>
+      </details>
+
+      <details>
+        <summary>🎬 Secuencia de poses y Exportación</summary>
+        <div class="body">
+          <div class="btns">
+            <button class="primary" id="addPose">➕ Guardar</button>
+            <button id="play">▶ Reproducir</button>
+            <button id="clearPoses" class="danger">🗑 Borrar</button>
+          </div>
+          <div class="row" style="margin-top:6px">
+            <span class="muted">Pausa</span><input type="number" id="pause" value="500" step="100" min="0"><span class="muted">ms</span>
+            <label class="chk" style="margin-left:auto"><input type="checkbox" id="loopChk"> Repetir</label>
+          </div>
+          <ul id="poses"></ul>
+          <div class="btns">
+            <button id="exportPy">🐍 Python (pyFirmata2)</button>
+            <button id="exportCsv">📄 CSV</button>
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary>📐 Tabla D-H y Matriz T₀³</summary>
+        <div class="body">
+          <table id="dhTable"></table>
+          <div class="muted" style="margin:8px 0 4px">Matriz T₀³ = A₁·A₂·A₃</div>
+          <table id="matTable"></table>
+        </div>
+      </details>
+    </div>
+
+    <!-- TAB 3: CIRCUITO ELÉCTRICO EN VIVO -->
+    <div class="tab-body" id="tab-circ">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <b>⚡ Alimentación y Filtrado</b>
+          <button id="pwrBtn" class="primary">Fuente 5V: ON</button>
+        </div>
+        <label class="chk" style="margin-top:8px">
+          <input type="checkbox" id="capsChk" checked>
+          <span>Capacitores conectados (3× 470 µF + 100 nF)</span>
+        </label>
+        <div class="msg" id="elecStatus">Sistema estable. Capacitores absorbiendo picos de corriente.</div>
+        <div class="tele-grid">
+          <div class="tele"><span>Voltaje Bus 5V</span><b id="vBus">5.02 V</b></div>
+          <div class="tele"><span>Corriente Total</span><b id="iTot">0.12 A</b></div>
+          <div class="tele"><span>Rizado (Ripple)</span><b id="vRip">18 mVpp</b></div>
+          <div class="tele"><span>Pulsos PWM (50 Hz)</span><b id="pwmTxt" style="font-size:12px">1500/1500/1500 µs</b></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <b>🗺️ Esquema de Conexiones (clic para inspeccionar)</b>
+        <div class="svg-box">
+          <svg viewBox="0 0 360 270" xmlns="http://www.w3.org/2000/svg">
+            <!-- Cables de fondo -->
+            <!-- Fuente -> Protoboard -->
+            <path d="M75,45 L135,45" stroke="#ff4444" stroke-width="3" fill="none"/>
+            <path d="M75,60 L135,60" stroke="#999999" stroke-width="3" fill="none"/>
+            <!-- Bus Protoboard -> Capacitores -->
+            <path d="M180,35 L180,22 L285,22 L285,40" stroke="#ff4444" stroke-width="2" fill="none"/>
+            <path d="M180,68 L180,82 L285,82 L285,68" stroke="#999999" stroke-width="2" fill="none"/>
+            <!-- Arduino GND -> Protoboard GND (Tierra común) -->
+            <path d="M95,180 L160,180 L160,72" stroke="#999999" stroke-width="2.5" stroke-dasharray="4,2" fill="none"/>
+            <!-- Protoboard -> Servos VCC & GND -->
+            <path d="M195,45 L220,45 L220,145 L250,145" stroke="#ff4444" stroke-width="2" fill="none"/>
+            <path d="M220,145 L220,195 L250,195" stroke="#ff4444" stroke-width="2" fill="none"/>
+            <path d="M220,195 L220,245 L250,245" stroke="#ff4444" stroke-width="2" fill="none"/>
+
+            <path d="M195,60 L210,60 L210,153 L250,153" stroke="#999999" stroke-width="2" fill="none"/>
+            <path d="M210,153 L210,203 L250,203" stroke="#999999" stroke-width="2" fill="none"/>
+            <path d="M210,203 L210,253 L250,253" stroke="#999999" stroke-width="2" fill="none"/>
+
+            <!-- Arduino PWM -> Servos -->
+            <path d="M95,140 L250,137" stroke="#ffb020" stroke-width="2" fill="none"/>
+            <path d="M95,155 L200,155 L200,187 L250,187" stroke="#3d8bfd" stroke-width="2" fill="none"/>
+            <path d="M95,170 L190,170 L190,237 L250,237" stroke="#2ecc71" stroke-width="2" fill="none"/>
+
+            <!-- Nodos interactivos -->
+            <g class="svg-node" data-part="power_supply">
+              <rect x="10" y="25" width="68" height="48" rx="6" fill="#232b38" stroke="#ff5c5c"/>
+              <text x="44" y="45" fill="#fff" font-size="10" text-anchor="middle" font-weight="bold">Fuente 5V</text>
+              <text x="44" y="59" fill="#9fb3d1" font-size="9" text-anchor="middle">4A DC Jack</text>
+            </g>
+
+            <g class="svg-node" data-part="protoboard">
+              <rect x="135" y="30" width="65" height="45" rx="5" fill="#e5e9f0" stroke="#8f9bb0"/>
+              <text x="167" y="50" fill="#111" font-size="9.5" text-anchor="middle" font-weight="bold">Protoboard</text>
+              <text x="167" y="62" fill="#444" font-size="8.5" text-anchor="middle">Bus +5V / GND</text>
+            </g>
+
+            <g class="svg-node" data-part="cap_elec_1">
+              <rect x="245" y="32" width="105" height="42" rx="6" fill="#1e2531" stroke="#3d8bfd"/>
+              <text x="297" y="49" fill="#fff" font-size="9.5" text-anchor="middle" font-weight="bold">Capacitores</text>
+              <text x="297" y="62" fill="#9fb3d1" font-size="8.5" text-anchor="middle">3×470µF + 100nF</text>
+            </g>
+
+            <g class="svg-node" data-part="arduino_uno">
+              <rect x="10" y="120" width="85" height="75" rx="6" fill="#0f4c6e" stroke="#3d8bfd"/>
+              <text x="52" y="142" fill="#fff" font-size="10" text-anchor="middle" font-weight="bold">Arduino UNO</text>
+              <text x="88" y="143" fill="#ffb020" font-size="8.5" text-anchor="end">D9</text>
+              <text x="88" y="158" fill="#3d8bfd" font-size="8.5" text-anchor="end">D10</text>
+              <text x="88" y="173" fill="#2ecc71" font-size="8.5" text-anchor="end">D11</text>
+              <text x="88" y="185" fill="#ccc" font-size="8.5" text-anchor="end">GND</text>
+            </g>
+
+            <g class="svg-node" data-part="servo_1">
+              <rect x="250" y="126" width="100" height="36" rx="5" fill="#232a35" stroke="#ffb020"/>
+              <text x="300" y="142" fill="#ffb020" font-size="9.5" text-anchor="middle" font-weight="bold">Servo 1 · Base</text>
+              <text x="300" y="154" fill="#9fb3d1" font-size="8.5" text-anchor="middle">MG996R (D9)</text>
+            </g>
+
+            <g class="svg-node" data-part="servo_2">
+              <rect x="250" y="176" width="100" height="36" rx="5" fill="#232a35" stroke="#3d8bfd"/>
+              <text x="300" y="192" fill="#3d8bfd" font-size="9.5" text-anchor="middle" font-weight="bold">Servo 2 · Hombro</text>
+              <text x="300" y="204" fill="#9fb3d1" font-size="8.5" text-anchor="middle">MG996R (D10)</text>
+            </g>
+
+            <g class="svg-node" data-part="servo_3">
+              <rect x="250" y="226" width="100" height="36" rx="5" fill="#232a35" stroke="#2ecc71"/>
+              <text x="300" y="242" fill="#2ecc71" font-size="9.5" text-anchor="middle" font-weight="bold">Servo 3 · Codo</text>
+              <text x="300" y="254" fill="#9fb3d1" font-size="8.5" text-anchor="middle">MG996R (D11)</text>
+            </g>
+          </svg>
+        </div>
+        <div class="muted" style="font-size:11px;margin-top:6px">
+          ⚠️ <b>Regla crítica:</b> Nunca alimentes 3× MG996R desde el pin 5V del Arduino. Usa la fuente externa de 5V y une ambos <b>GND</b> (tierra común).
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: DESPIECE Y VISTA -->
+    <div class="tab-body" id="tab-view">
+      <div class="card">
+        <b>💥 Vista Explosionada (Despiece 3D)</b>
+        <div class="row" style="margin-top:8px">
+          <input type="range" id="explodeSlider" min="0" max="100" value="0">
+          <span id="explodePct" style="width:40px;text-align:right;font-family:Consolas,monospace">0%</span>
+        </div>
+        <div class="btns">
+          <button id="exp0">Armado (0%)</button>
+          <button id="exp50">Semi (50%)</button>
+          <button id="exp100" class="primary">Despiece (100%)</button>
+          <button id="expAnim">🎬 Animar</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <b>👁️ Capas Visibles</b>
+        <label class="chk"><input type="checkbox" id="vWires" checked> Mostrar cables 3D (Potencia + PWM)</label>
+        <label class="chk"><input type="checkbox" id="vLabels" checked> Mostrar etiquetas de componentes</label>
+        <label class="chk"><input type="checkbox" id="vAxes"> Mostrar marcos D-H {0}…{3}</label>
+        <label class="chk"><input type="checkbox" id="vTrail" checked> Dibujar trayectoria del efector</label>
+        <label class="chk"><input type="checkbox" id="vWork"> Espacio de trabajo alcanzable</label>
+        <div class="btns">
+          <button id="clearTrail">Borrar trayectoria</button>
+          <button id="resetIsolate">Mostrar todas las piezas</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <b>⌨️ Atajos</b>
+        <div class="muted" style="font-size:11.5px;line-height:1.6;margin-top:4px">
+          Clic en pieza 3D: Inspeccionar conexiones y montaje<br>
+          <b>Q/A</b> base · <b>W/S</b> hombro · <b>E/D</b> codo · <b>Espacio</b> guardar pose<br>
+          Ratón: izq. rotar · der. mover · rueda zoom
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEWPORT 3D -->
+  <div id="view">
+    <div id="selPill">
+      <span id="selName">Pieza</span>
+      <button id="pillIsolate" style="padding:2px 7px;font-size:11px">👁 Aislar</button>
+      <button id="pillClear" style="padding:2px 7px;font-size:11px">✕</button>
+    </div>
+    <div id="hud"></div>
+    <div id="warn">⚠ ¡El brazo choca con la mesa (z &lt; 0)!</div>
+    <div id="explodeBar">
+      <span>💥 Despiece:</span>
+      <input type="range" id="explodeQuick" min="0" max="100" value="0" style="width:120px">
+      <span id="explodeQuickTxt" style="font-family:Consolas,monospace;width:36px">0%</span>
+    </div>
+    <div id="camBtns">
+      <button data-cam="iso">3D</button>
+      <button data-cam="circuit">⚡ Circuito</button>
+      <button data-cam="front">Frente</button>
+      <button data-cam="side">Lado</button>
+      <button data-cam="top">Arriba</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal"><div class="box">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px"><b id="modalTitle">Código</b><div class="btns" style="margin:0"><button id="copyBtn" class="primary">Copiar</button><button id="closeModal">Cerrar</button></div></div>
+  <textarea id="modalText" spellcheck="false"></textarea>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const $ = id => document.getElementById(id);
+const DEG = Math.PI / 180;
+
+// ---------------- Parámetros del Brazo (de SOLUCIÓN.pdf) ----------------
+const P = { d: 40, d0: 36, a1: 15, a2: 120, a3: 90 };
+const d1 = () => P.d0 + P.d;
+const map = [{ off: 90, dir: 1 }, { off: 90, dir: 1 }, { off: 90, dir: 1 }];
+const servoToTheta = (i, s) => map[i].dir * (s - map[i].off);
+const thetaToServo = (i, t) => map[i].off + map[i].dir * t;
+const cur = [90, 90, 90], tgt = [90, 90, 90];
+let speed = 120;
+
+// Estado eléctrico y de despiece
+let powerOn = true;
+let capsConnected = true;
+let explode = 0; // 0..1
+let explodeAnimTarget = null;
+let selectedPartId = null;
+let isolatedPartId = null;
+
+// ---------------- Cinemática D-H ----------------
+function dhRows(t1, t2, t3) {
+  return [[t1, d1(), P.a1, -90], [t2 - 90, 0, P.a2, 0], [t3, 0, P.a3, 0]];
+}
+function dhMatrix(th, d, a, al) {
+  const ct = Math.cos(th * DEG), st = Math.sin(th * DEG), ca = Math.cos(al * DEG), sa = Math.sin(al * DEG);
+  return new THREE.Matrix4().set(
+    ct, -st * ca, st * sa, a * ct,
+    st, ct * ca, -ct * sa, a * st,
+    0, sa, ca, d,
+    0, 0, 0, 1);
+}
+function fk(t1, t2, t3) {
+  const S = P.a3 * Math.sin((t2 + t3) * DEG) + P.a2 * Math.sin(t2 * DEG) + P.a1;
+  return {
+    x: Math.cos(t1 * DEG) * S,
+    y: Math.sin(t1 * DEG) * S,
+    z: P.a3 * Math.cos((t2 + t3) * DEG) + P.a2 * Math.cos(t2 * DEG) + d1(),
+    elbowZ: P.a2 * Math.cos(t2 * DEG) + d1(),
+  };
+}
+const wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
+function ik(x, y, z, pref) {
+  const rho = Math.hypot(x, y), h = z - d1(), base = Math.atan2(y, x) / DEG, all = [];
+  for (const flip of [false, true]) {
+    const t1 = flip ? wrap(base + 180) : base;
+    const v = flip ? -rho - P.a1 : rho - P.a1, u = h;
+    const D = (u * u + v * v - P.a2 ** 2 - P.a3 ** 2) / (2 * P.a2 * P.a3);
+    if (Math.abs(D) > 1 + 1e-9) continue;
+    const pair = [];
+    for (const sg of [1, -1]) {
+      const t3r = sg * Math.acos(Math.max(-1, Math.min(1, D)));
+      const t2r = Math.atan2(v, u) - Math.atan2(P.a3 * Math.sin(t3r), P.a2 + P.a3 * Math.cos(t3r));
+      const th = [t1, wrap(t2r / DEG), wrap(t3r / DEG)];
+      pair.push({ th, sv: th.map((t, i) => thetaToServo(i, t)), elbowZ: fk(...th).elbowZ });
+    }
+    pair.sort((A, B) => B.elbowZ - A.elbowZ);
+    pair[0].up = true; pair[1].up = false;
+    all.push(...pair);
+  }
+  if (!all.length) return { error: 'Punto fuera de alcance.' };
+  const valid = all.filter(s => s.sv.every(v => v >= -0.01 && v <= 180.01));
+  if (!valid.length) return { error: 'Fuera del rango 0°–180° de los servos.' };
+  valid.forEach(s => s.cost = s.sv.reduce((a, v, i) => a + Math.abs(v - cur[i]), 0) + ((pref === 'up') !== s.up ? 1000 : 0));
+  valid.sort((A, B) => A.cost - B.cost);
+  return { sol: valid[0] };
+}
+
+// ---------------- Base de Datos de Materiales, Conexiones y Ensamblaje ----------------
+const PARTS = [
+  {
+    id: 'base_housing', name: 'Base Fija (Carcasa Inferior)', cat: 'Mecánica', qty: '1 pza', color: '#c8cbd0',
+    specs: 'PLA / Acrílico 100×100×40 mm · Cavidad interna para Servo 1',
+    tags: 'caja soporte mesa tornillos m3',
+    explode: new THREE.Vector3(0, 0, -35),
+    conns: [
+      { to: 'servo_1', color: '#ffb020', label: 'Aloja internamente al Servo 1 (Base)' },
+      { to: 'base_cover', color: '#c8cbd0', label: 'Se cierra con la tapa superior mediante 4 tornillos M3' }
+    ],
+    steps: [
+      'Colocar sobre superficie plana (mesa de trabajo).',
+      'Fijar las 4 esquinas si se requiere atornillar a una tabla base.',
+      'Pasar el cable de 3 hilos del Servo 1 por la ranura lateral hacia la protoboard.'
+    ]
+  },
+  {
+    id: 'base_cover', name: 'Tapa Superior de Base y Tornillos', cat: 'Mecánica', qty: '1 pza + 4 M3', color: '#aeb5bf',
+    specs: 'Placa 100×100×4 mm con orificio central Ø22 mm para eje de Servo 1',
+    tags: 'tapa cubierta tornillos m3 base',
+    explode: new THREE.Vector3(0, 0, 28),
+    conns: [
+      { to: 'base_housing', color: '#c8cbd0', label: 'Atornillada a las 4 columnas de la Base Fija' },
+      { to: 'horn_1', color: '#bfc5cc', label: 'Deja pasar el eje estriado del Servo 1 hacia el Horn' }
+    ],
+    steps: [
+      'Alinear el orificio central con la flecha de salida del Servo 1.',
+      'Asegurar con 4 tornillos M3×10 mm en las esquinas.'
+    ]
+  },
+  {
+    id: 'servo_1', name: 'Servomotor 1 · Base (MG996R)', cat: 'Motores', qty: '1 pza', color: '#ffb020',
+    specs: 'Torque 10 kg·cm · 4.8–6.6 V · Engranajes metálicos · PWM 50 Hz',
+    tags: 'motor actuador mg996r base pin 9 d9 pwm',
+    explode: new THREE.Vector3(0, 85, 0),
+    conns: [
+      { to: 'arduino_uno', color: '#ffb020', label: 'Cable Naranja (Señal) → Pin Digital PWM D9' },
+      { to: 'protoboard', color: '#ff4444', label: 'Cable Rojo (+VCC) → Bus +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Cable Marrón (GND) → Bus GND de Protoboard' },
+      { to: 'cap_elec_1', color: '#3d8bfd', label: 'Desacoplo local por Capacitor 470 µF #1' }
+    ],
+    steps: [
+      'Antes de atornillar, calibrar a 90° por software para centrar su recorrido (0°–180°).',
+      'Insertar en la cavidad de la Base Fija y sujetar con 4 tornillos M3 en sus orejas.',
+      'Colocar el Horn metálico 25T sobre el eje estriado.'
+    ]
+  },
+  {
+    id: 'horn_1', name: 'Horn / Disco Metálico 25T', cat: 'Mecánica', qty: '1 pza', color: '#d0d7e0',
+    specs: 'Aluminio anodizado 25 dientes (estándar Futaba/MG996R)',
+    tags: 'horn acople disco metalico 25t',
+    explode: new THREE.Vector3(0, 0, 58),
+    conns: [
+      { to: 'servo_1', color: '#ffb020', label: 'Encaja a presión en el eje estriado del Servo 1' },
+      { to: 'waist_assembly', color: '#2f7fc4', label: 'Se atornilla por debajo del disco de la Cintura' }
+    ],
+    steps: [
+      'Fijar primero el Horn al disco giratorio de la Cintura con 4 tornillos M3.',
+      'Acoplar al eje del Servo 1 en posición 90° y asegurar con el tornillo central M3.'
+    ]
+  },
+  {
+    id: 'waist_assembly', name: 'Cintura Giratoria y Soportes', cat: 'Mecánica', qty: '1 conj.', color: '#2f7fc4',
+    specs: 'Disco Ø84 mm + 2 placas laterales de soporte para Servo 2 (offset a₁=15 mm)',
+    tags: 'cintura waist giro soporte hombro',
+    explode: new THREE.Vector3(0, 0, 95),
+    conns: [
+      { to: 'horn_1', color: '#bfc5cc', label: 'Gira solidaria al Horn del Servo 1 (θ₁)' },
+      { to: 'servo_2', color: '#3d8bfd', label: 'Sostiene al Servo 2 (Hombro) en su placa lateral' }
+    ],
+    steps: [
+      'Ensamblar las dos placas verticales sobre el disco de cintura.',
+      'Verificar que el eje del hombro quede a altura d₁ = 76 mm sobre la mesa.'
+    ]
+  },
+  {
+    id: 'servo_2', name: 'Servomotor 2 · Hombro (MG996R)', cat: 'Motores', qty: '1 pza', color: '#3d8bfd',
+    specs: 'Torque 10 kg·cm · 4.8–6.6 V · Carga principal del brazo',
+    tags: 'motor actuador mg996r hombro pin 10 d10 pwm',
+    explode: new THREE.Vector3(0, -110, 95),
+    conns: [
+      { to: 'arduino_uno', color: '#3d8bfd', label: 'Cable Naranja (Señal) → Pin Digital PWM D10' },
+      { to: 'protoboard', color: '#ff4444', label: 'Cable Rojo (+VCC) → Bus +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Cable Marrón (GND) → Bus GND de Protoboard' },
+      { to: 'cap_elec_2', color: '#3d8bfd', label: 'Desacoplo por Capacitor 470 µF #2' }
+    ],
+    steps: [
+      'Montar en la placa lateral de la cintura con 4 tornillos M3.',
+      'Calibrar a 90° dejando el Eslabón 2 completamente vertical (θ₂ = 0°).'
+    ]
+  },
+  {
+    id: 'arm_link2', name: 'Eslabón 2 · Brazo (120 mm)', cat: 'Mecánica', qty: '1 pza', color: '#3d95dd',
+    specs: 'Longitud entre ejes a₂ = 120 mm · Alojamiento para Servo 3 en extremo',
+    tags: 'eslabon brazo link 2 120mm',
+    explode: new THREE.Vector3(45, 0, 145),
+    conns: [
+      { to: 'servo_2', color: '#3d8bfd', label: 'Impulsado por el Servo 2 (Hombro)' },
+      { to: 'shaft_pins', color: '#bfc5cc', label: 'Articulado mediante ejes metálicos Ø6 mm' },
+      { to: 'servo_3', color: '#2ecc71', label: 'Porta el Servo 3 (Codo) en su extremo superior' }
+    ],
+    steps: [
+      'Acoplar el extremo inferior al Horn del Servo 2.',
+      'Insertar el pasador metálico en el lado opuesto para dar rigidez.'
+    ]
+  },
+  {
+    id: 'shaft_pins', name: 'Ejes y Pasadores Metálicos Ø6 mm', cat: 'Mecánica', qty: '2 pzas', color: '#bfc5cc',
+    specs: 'Acero inoxidable Ø6×55 mm con tuercas de seguridad',
+    tags: 'eje pasador tornillo metalico articulacion',
+    explode: new THREE.Vector3(45, 95, 145),
+    conns: [
+      { to: 'arm_link2', color: '#3d95dd', label: 'Atraviesan las articulaciones de Hombro y Codo' },
+      { to: 'forearm_link3', color: '#5fb0ee', label: 'Sirven de pivote libre en el lado opuesto al servo' }
+    ],
+    steps: [
+      'Pasar el eje Ø6 mm por los rodamientos/bujes de cada articulación.',
+      'No apretar en exceso para evitar fricción que sobrecaliente el MG996R.'
+    ]
+  },
+  {
+    id: 'servo_3', name: 'Servomotor 3 · Codo (MG996R)', cat: 'Motores', qty: '1 pza', color: '#2ecc71',
+    specs: 'Torque 10 kg·cm · 4.8–6.6 V · Controla ángulo θ₃',
+    tags: 'motor actuador mg996r codo pin 11 d11 pwm',
+    explode: new THREE.Vector3(65, -100, 175),
+    conns: [
+      { to: 'arduino_uno', color: '#2ecc71', label: 'Cable Naranja (Señal) → Pin Digital PWM D11' },
+      { to: 'protoboard', color: '#ff4444', label: 'Cable Rojo (+VCC) → Bus +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Cable Marrón (GND) → Bus GND de Protoboard' },
+      { to: 'cap_elec_3', color: '#3d8bfd', label: 'Desacoplo por Capacitor 470 µF #3' }
+    ],
+    steps: [
+      'Atornillar al extremo del Eslabón 2.',
+      'Guiar su cable por el brazo dejando holgura para no tensarse al girar.'
+    ]
+  },
+  {
+    id: 'forearm_link3', name: 'Eslabón 3 · Antebrazo (90 mm)', cat: 'Mecánica', qty: '1 pza', color: '#5fb0ee',
+    specs: 'Longitud entre ejes a₃ = 90 mm · Soporta el efector final',
+    tags: 'eslabon antebrazo link 3 90mm',
+    explode: new THREE.Vector3(110, 0, 195),
+    conns: [
+      { to: 'servo_3', color: '#2ecc71', label: 'Impulsado por el Servo 3 (Codo)' },
+      { to: 'end_effector', color: '#ff3b3b', label: 'Sostiene el efector final en la punta' }
+    ],
+    steps: [
+      'Fijar al Horn del Servo 3 en posición 90° alineado con el brazo.',
+      'Montar el efector final o pinza en el extremo distal.'
+    ]
+  },
+  {
+    id: 'end_effector', name: 'Efector Final (Punta / Pinza)', cat: 'Mecánica', qty: '1 pza', color: '#ff3b3b',
+    specs: 'Punto de herramienta TCP (x, y, z) calculado por matriz T₀³',
+    tags: 'efector pinza gripper tcp punta',
+    explode: new THREE.Vector3(175, 0, 210),
+    conns: [
+      { to: 'forearm_link3', color: '#5fb0ee', label: 'Montado en el extremo del Antebrazo (a₃)' }
+    ],
+    steps: [
+      'Atornillar en el extremo del Eslabón 3.',
+      'Verificar que el centro de la punta coincida con la distancia a₃ = 90 mm.'
+    ]
+  },
+  {
+    id: 'arduino_uno', name: 'Arduino UNO R3 (ATmega328P)', cat: 'Electrónica', qty: '1 pza', color: '#0f7490',
+    specs: 'Microcontrolador 5V · 16 MHz · Pines PWM usados: D9, D10, D11 · Firmware StandardFirmata',
+    tags: 'arduino uno placa microcontrolador pwm d9 d10 d11 gnd',
+    explode: new THREE.Vector3(-90, -40, 35),
+    conns: [
+      { to: 'servo_1', color: '#ffb020', label: 'Pin D9 (PWM) → Señal Servo 1' },
+      { to: 'servo_2', color: '#3d8bfd', label: 'Pin D10 (PWM) → Señal Servo 2' },
+      { to: 'servo_3', color: '#2ecc71', label: 'Pin D11 (PWM) → Señal Servo 3' },
+      { to: 'protoboard', color: '#333333', label: 'Pin GND → Bus GND Protoboard (¡Tierra común!)' },
+      { to: 'usb_cable', color: '#7f8ea3', label: 'Puerto USB-B → PC (pyFirmata2)' }
+    ],
+    steps: [
+      'Cargar primero el sketch StandardFirmata desde Arduino IDE.',
+      'Conectar SOLO señal (D9, D10, D11) y GND hacia los servos/protoboard.',
+      'NO conectar el bus +5V de los servos al pin 5V del Arduino para evitar quemar el regulador.'
+    ]
+  },
+  {
+    id: 'protoboard', name: 'Protoboard 400 Puntos (Bus Potencia)', cat: 'Electrónica', qty: '1 pza', color: '#e2e8f0',
+    specs: 'Rieles laterales (+) rojo y (-) azul · Matriz central para capacitores y LED',
+    tags: 'protoboard breadboard bus alimentacion distribucion',
+    explode: new THREE.Vector3(0, -60, 25),
+    conns: [
+      { to: 'power_supply', color: '#ff4444', label: 'Recibe +5V y GND de la Fuente Externa' },
+      { to: 'cap_elec_1', color: '#3d8bfd', label: 'Aloja los 3 capacitores de 470 µF en paralelo al bus' },
+      { to: 'arduino_uno', color: '#333333', label: 'Comparte GND común con Arduino UNO' }
+    ],
+    steps: [
+      'Designar el riel rojo como +5V (solo potencia de servos) y el azul como GND común.',
+      'Insertar los capacitores respetando polaridad entre el riel rojo (+) y azul (-).'
+    ]
+  },
+  {
+    id: 'power_supply', name: 'Fuente Externa 5V 4A DC + Adaptador', cat: 'Electrónica', qty: '1 pza', color: '#2d3748',
+    specs: 'Salida regulada 5.0 V DC · Máx 4.0 A (20 W) · Conector Jack 5.5×2.1 mm a bornera',
+    tags: 'fuente poder alimentacion 5v 4a jack dc bateria',
+    explode: new THREE.Vector3(-120, 60, 35),
+    conns: [
+      { to: 'protoboard', color: '#ff4444', label: 'Bornera (+) → Riel rojo +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Bornera (-) → Riel azul GND de Protoboard' }
+    ],
+    steps: [
+      'Verificar polaridad con multímetro antes de conectar a la protoboard.',
+      'Mantener apagada mientras se conectan los cables y capacitores.'
+    ]
+  },
+  {
+    id: 'cap_elec_1', name: 'Capacitor Electrolítico 470 µF 16V (#1)', cat: 'Capacitores', qty: '1 de 3', color: '#1d4ed8',
+    specs: '470 µF · 16 V · Polarizado (franja blanca = Negativo / GND) · Para Servo 1',
+    tags: 'capacitor electrolitico 470uf filtro desacoplo servo 1',
+    explode: new THREE.Vector3(0, -60, 75),
+    conns: [
+      { to: 'protoboard', color: '#ff4444', label: 'Pata Larga (+) → Riel +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Pata Corta / Franja (-) → Riel GND de Protoboard' },
+      { to: 'servo_1', color: '#ffb020', label: 'Estabiliza picos de arranque del Servo 1' }
+    ],
+    steps: [
+      '⚠️ RESPETAR POLARIDAD: la franja gris con signo (-) va siempre a GND.',
+      'Colocar lo más cerca posible de los pines de alimentación del Servo 1.'
+    ]
+  },
+  {
+    id: 'cap_elec_2', name: 'Capacitor Electrolítico 470 µF 16V (#2)', cat: 'Capacitores', qty: '1 de 3', color: '#1d4ed8',
+    specs: '470 µF · 16 V · Polarizado · Para Servo 2 (Hombro)',
+    tags: 'capacitor electrolitico 470uf filtro desacoplo servo 2',
+    explode: new THREE.Vector3(0, -60, 75),
+    conns: [
+      { to: 'protoboard', color: '#ff4444', label: 'Pata Larga (+) → Riel +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Pata Corta (-) → Riel GND de Protoboard' },
+      { to: 'servo_2', color: '#3d8bfd', label: 'Absorbe corriente de arranque del Servo 2 (mayor carga)' }
+    ],
+    steps: [
+      'Insertar en paralelo al bus de potencia (pata larga a +5V, franja a GND).'
+    ]
+  },
+  {
+    id: 'cap_elec_3', name: 'Capacitor Electrolítico 470 µF 16V (#3)', cat: 'Capacitores', qty: '1 de 3', color: '#1d4ed8',
+    specs: '470 µF · 16 V · Polarizado · Para Servo 3 (Codo)',
+    tags: 'capacitor electrolitico 470uf filtro desacoplo servo 3',
+    explode: new THREE.Vector3(0, -60, 75),
+    conns: [
+      { to: 'protoboard', color: '#ff4444', label: 'Pata Larga (+) → Riel +5V de Protoboard' },
+      { to: 'protoboard', color: '#333333', label: 'Pata Corta (-) → Riel GND de Protoboard' },
+      { to: 'servo_3', color: '#2ecc71', label: 'Estabiliza voltaje del Servo 3' }
+    ],
+    steps: [
+      'Insertar en paralelo al bus de potencia (pata larga a +5V, franja a GND).'
+    ]
+  },
+  {
+    id: 'cap_ceramic', name: 'Capacitor Cerámico 100 nF (104)', cat: 'Capacitores', qty: '1 pza', color: '#d97706',
+    specs: '0.1 µF (código 104) · 50 V · NO polarizado · Filtra ruido EMI de alta frecuencia',
+    tags: 'capacitor ceramico 100nf 104 ruido emi filtro',
+    explode: new THREE.Vector3(0, -60, 88),
+    conns: [
+      { to: 'protoboard', color: '#d97706', label: 'En paralelo entre +5V y GND (sin polaridad)' }
+    ],
+    steps: [
+      'Al ser cerámico no tiene polaridad (+ / -).',
+      'Complementa a los electrolíticos eliminando ruido eléctrico rápido de los motores DC internos.'
+    ]
+  },
+  {
+    id: 'led_resistor', name: 'LED Indicador 5V + Resistencia 220 Ω', cat: 'Electrónica', qty: '1 + 1 pza', color: '#22c55e',
+    specs: 'LED Verde 5mm + Resistencia 220 Ω (Rojo-Rojo-Marrón) en serie',
+    tags: 'led resistencia 220 ohm indicador potencia',
+    explode: new THREE.Vector3(0, -60, 68),
+    conns: [
+      { to: 'protoboard', color: '#22c55e', label: 'Resistencia 220 Ω a +5V → Ánodo LED (+) → Cátodo LED (-) a GND' }
+    ],
+    steps: [
+      'Conectar la resistencia en serie para limitar la corriente del LED a ~13 mA.',
+      'Confirma visualmente que la fuente externa 5V está energizando el bus.'
+    ]
+  },
+  {
+    id: 'wires_power', name: 'Cables de Potencia (+5V Rojo / GND Negro)', cat: 'Cableado', qty: 'Juego', color: '#ef4444',
+    specs: 'Cable 22 AWG Macho-Macho · Soporta corriente de servos sin caída excesiva',
+    tags: 'cables jumper rojo negro vcc gnd tierra comun potencia',
+    explode: new THREE.Vector3(0, -20, 15),
+    conns: [
+      { to: 'power_supply', color: '#ff4444', label: 'Fuente 5V → Protoboard' },
+      { to: 'arduino_uno', color: '#333333', label: 'GND común Arduino ↔ Protoboard' },
+      { to: 'servo_1', color: '#ff4444', label: 'Alimenta los 3 Servos MG996R' }
+    ],
+    steps: [
+      'Usar cables cortos y de calibre adecuado (22 AWG) para +5V y GND.',
+      'Verificar que el cable GND común entre Arduino y Protoboard esté firme.'
+    ]
+  },
+  {
+    id: 'wires_pwm', name: 'Cables de Señal PWM (D9, D10, D11)', cat: 'Cableado', qty: '3 pzas', color: '#ffb020',
+    specs: 'Jumpers Macho-Macho · Señal lógica 5V PWM 50 Hz (500–2500 µs)',
+    tags: 'cables jumper señal pwm d9 d10 d11 amarillo azul verde',
+    explode: new THREE.Vector3(0, -20, 20),
+    conns: [
+      { to: 'arduino_uno', color: '#ffb020', label: 'Pines D9, D10, D11 del Arduino UNO' },
+      { to: 'servo_1', color: '#ffb020', label: 'Llegan al pin naranja/amarillo de cada MG996R' }
+    ],
+    steps: [
+      'D9 → Servo 1 (Base), D10 → Servo 2 (Hombro), D11 → Servo 3 (Codo).'
+    ]
+  },
+  {
+    id: 'usb_cable', name: 'Cable USB-B (PC ↔ Arduino)', cat: 'Cableado', qty: '1 pza', color: '#94a3b8',
+    specs: 'USB 2.0 Tipo A a Tipo B · Comunicación Serial 57600 baudios (pyFirmata2)',
+    tags: 'usb cable pc comunicacion serial pyfirmata2',
+    explode: new THREE.Vector3(-140, -40, 35),
+    conns: [
+      { to: 'arduino_uno', color: '#94a3b8', label: 'Conector USB-B metálico del Arduino UNO' }
+    ],
+    steps: [
+      'Conectar del puerto USB de la PC al Arduino UNO.',
+      'Alimenta la lógica del Arduino (5V USB) mientras la fuente externa alimenta los motores.'
+    ]
+  }
+];
+const PART_MAP = Object.fromEntries(PARTS.map(p => [p.id, p]));
+
+// ---------------- Escena 3D ----------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.appendChild(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.style.position = 'absolute';
+labelRenderer.domElement.style.top = '0';
+labelRenderer.domElement.style.pointerEvents = 'none';
+view.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x131820);
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+camera.position.set(340, -430, 310);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-40, -30, 90);
+controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xdde8ff, 0x262c36, 1.15));
+const sun = new THREE.DirectionalLight(0xffffff, 1.55);
+sun.position.set(260, -240, 520);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -450, right: 450, top: 450, bottom: -450, near: 10, far: 1600 });
+scene.add(sun);
+
+// Mesa y tapete de electrónica
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.95 }));
+floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(700, 35, 0x3b4659, 0x252d3a);
+grid.rotation.x = Math.PI / 2; grid.position.z = 0.2; scene.add(grid);
+
+// Tapete antiestático para la zona de electrónica
+const matESD = new THREE.Mesh(new THREE.BoxGeometry(280, 175, 1.5), new THREE.MeshStandardMaterial({ color: 0x1a334a, roughness: 0.85 }));
+matESD.position.set(-145, -155, 0.8); matESD.receiveShadow = true; scene.add(matESD);
+
+// Helper de geometrías con tag de parte para raycasting e iluminación
+const partGroups = {};   // partId -> { group, basePos, labelObj, meshes }
+const allLabels = [];
+const wireMeshes = [];
+
+function makeMat(hex, opts = {}) {
+  return new THREE.MeshStandardMaterial({ color: hex, roughness: opts.r ?? 0.55, metalness: opts.m ?? 0.1, emissive: opts.em ?? 0x000000 });
+}
+function registerPart(id, parent = scene, x = 0, y = 0, z = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  parent.add(g);
+  partGroups[id] = { group: g, basePos: new THREE.Vector3(x, y, z), meshes: [], labelObj: null };
+  return g;
+}
+function addMesh(partId, group, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat.clone());
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, rz);
+  m.castShadow = m.receiveShadow = true;
+  m.userData.partId = partId;
+  m.userData.origColor = m.material.color.getHex();
+  m.userData.origEmissive = m.material.emissive.getHex();
+  group.add(m);
+  partGroups[partId].meshes.push(m);
+  return m;
+}
+function addPartLabel(partId, text, x = 0, y = 0, z = 18) {
+  const el = document.createElement('div');
+  el.className = 'lbl';
+  el.textContent = text;
+  el.style.borderLeft = `3px solid ${PART_MAP[partId].color}`;
+  const lbl = new CSS2DObject(el);
+  lbl.position.set(x, y, z);
+  partGroups[partId].group.add(lbl);
+  partGroups[partId].labelObj = lbl;
+  allLabels.push(lbl);
+}
+
+// ---------------- Construcción del Brazo Mecánico 3D ----------------
+const D = P.d, D1 = d1();
+const waistPivot = new THREE.Group(); scene.add(waistPivot);
+const frames = [0, 1, 2, 3].map(() => { const g = new THREE.Group(); g.matrixAutoUpdate = false; scene.add(g); return g; });
+const axesGroups = [];
+
+// 1. Base fija + tapa
+const gBase = registerPart('base_housing', scene, 0, 0, 0);
+addMesh('base_housing', gBase, new THREE.BoxGeometry(100, 100, D - 4), makeMat(0xc8cbd0, { r: 0.7 }), 0, 0, (D - 4) / 2);
+addPartLabel('base_housing', 'Base Fija', -45, 45, 20);
+
+const gCover = registerPart('base_cover', scene, 0, 0, D - 2);
+addMesh('base_cover', gCover, new THREE.BoxGeometry(102, 102, 4), makeMat(0x9aa4b2, { r: 0.5, m: 0.2 }), 0, 0, 0);
+for (const sx of [-42, 42]) for (const sy of [-42, 42])
+  addMesh('base_cover', gCover, new THREE.CylinderGeometry(2.5, 2.5, 6, 12), makeMat(0xd0d7e0, { m: 0.8, r: 0.25 }), sx, sy, 1, Math.PI / 2, 0, 0);
+
+// 2. Servo 1 (Base) + Horn 1
+const gS1 = registerPart('servo_1', scene, 0, 0, D - 20);
+addMesh('servo_1', gS1, new THREE.BoxGeometry(40, 20, 36), makeMat(0x23252a), 0, 0, 0);
+addMesh('servo_1', gS1, new THREE.BoxGeometry(54, 20, 3), makeMat(0x2d3038), 0, 0, 10);
+addMesh('servo_1', gS1, new THREE.CylinderGeometry(3, 3, 8, 16), makeMat(0xd8dee9, { m: 0.8 }), 10, 0, 20, Math.PI / 2, 0, 0);
+addPartLabel('servo_1', 'Servo 1 (MG996R · D9)', 0, 0, 26);
+
+const gH1 = registerPart('horn_1', waistPivot, 0, 0, D + 2);
+addMesh('horn_1', gH1, new THREE.CylinderGeometry(11, 11, 4, 24), makeMat(0xd0d7e0, { m: 0.85, r: 0.25 }), 0, 0, 0, Math.PI / 2, 0, 0);
+
+// 3. Cintura
+const gWaist = registerPart('waist_assembly', waistPivot, 0, 0, 0);
+addMesh('waist_assembly', gWaist, new THREE.CylinderGeometry(42, 42, 10, 32), makeMat(0x2f7fc4), 0, 0, D + 7, Math.PI / 2, 0, 0);
+const plateH = D1 + 18 - (D + 10);
+for (const sy of [-1, 1]) addMesh('waist_assembly', gWaist, new THREE.BoxGeometry(36, 6, plateH), makeMat(0x2f7fc4), P.a1, sy * 24, D + 10 + plateH / 2);
+addMesh('waist_assembly', gWaist, new THREE.BoxGeometry(36, 54, 6), makeMat(0x2f7fc4), P.a1, 0, D + 13);
+
+// 4. Servo 2 (Hombro)
+const gS2 = registerPart('servo_2', waistPivot, P.a1 - 8, -42, D1);
+addMesh('servo_2', gS2, new THREE.BoxGeometry(40, 30, 20), makeMat(0x23252a), 0, 0, 0);
+addMesh('servo_2', gS2, new THREE.BoxGeometry(54, 3, 20), makeMat(0x2d3038), 0, 8, 0);
+addPartLabel('servo_2', 'Servo 2 (Hombro · D10)', 0, -18, 18);
+
+// 5. Brazo (Link 2) + Ejes + Servo 3
+const gL2 = registerPart('arm_link2', frames[2], 0, 0, 0);
+addMesh('arm_link2', gL2, new THREE.BoxGeometry(P.a2, 30, 20), makeMat(0x3d95dd), -P.a2 / 2, 0, 0);
+addMesh('arm_link2', gL2, new THREE.CylinderGeometry(15, 15, 20, 24), makeMat(0x3d95dd), -P.a2, 0, 0, Math.PI / 2, 0, 0);
+addMesh('arm_link2', gL2, new THREE.CylinderGeometry(15, 15, 20, 24), makeMat(0x3d95dd), 0, 0, 0, Math.PI / 2, 0, 0);
+
+const gPins = registerPart('shaft_pins', frames[2], 0, 0, 0);
+addMesh('shaft_pins', gPins, new THREE.CylinderGeometry(5.5, 5.5, 64, 20), makeMat(0xc5ccd4, { m: 0.85, r: 0.25 }), -P.a2, 0, 0, Math.PI / 2, 0, 0);
+addMesh('shaft_pins', gPins, new THREE.CylinderGeometry(5.5, 5.5, 52, 20), makeMat(0xc5ccd4, { m: 0.85, r: 0.25 }), 0, 0, 0, Math.PI / 2, 0, 0);
+
+const gS3 = registerPart('servo_3', frames[2], 0, -6, -28);
+addMesh('servo_3', gS3, new THREE.BoxGeometry(20, 40, 30), makeMat(0x23252a), 0, 0, 0);
+addPartLabel('servo_3', 'Servo 3 (Codo · D11)', 0, 0, -24);
+
+// 6. Antebrazo (Link 3) + Efector Final
+const gL3 = registerPart('forearm_link3', frames[3], 0, 0, 0);
+addMesh('forearm_link3', gL3, new THREE.BoxGeometry(P.a3, 24, 14), makeMat(0x5fb0ee), -P.a3 / 2, 0, 18);
+addMesh('forearm_link3', gL3, new THREE.CylinderGeometry(12, 12, 14, 24), makeMat(0x5fb0ee), -P.a3, 0, 18, Math.PI / 2, 0, 0);
+addMesh('forearm_link3', gL3, new THREE.CylinderGeometry(12, 12, 14, 24), makeMat(0x5fb0ee), 0, 0, 18, Math.PI / 2, 0, 0);
+
+const gEE = registerPart('end_effector', frames[3], 0, 0, 0);
+addMesh('end_effector', gEE, new THREE.SphereGeometry(7.5, 24, 16), makeMat(0xff3b3b, { em: 0x440808 }), 0, 0, 0);
+addPartLabel('end_effector', 'Efector (TCP)', 0, 0, 14);
+
+// Marcos D-H
+const colsDH = ['#ffffff', '#ffb020', '#3d8bfd', '#2ecc71'];
+frames.forEach((f, i) => {
+  const g = new THREE.Group();
+  const ax = new THREE.AxesHelper(i === 0 ? 65 : 42); ax.material.depthTest = false; ax.renderOrder = 10; g.add(ax);
+  f.add(g); axesGroups.push(g);
+});
+
+// ---------------- Construcción de la Electrónica 3D ----------------
+// 1. Arduino UNO R3 en (-210, -165, 4)
+const gArd = registerPart('arduino_uno', scene, -210, -165, 4);
+addMesh('arduino_uno', gArd, new THREE.BoxGeometry(68, 53, 2.2), makeMat(0x0b5d7a, { r: 0.45 }), 0, 0, 0);
+addMesh('arduino_uno', gArd, new THREE.BoxGeometry(16, 12, 11), makeMat(0xd4dce6, { m: 0.85, r: 0.25 }), -28, 12, 6.5); // USB-B
+addMesh('arduino_uno', gArd, new THREE.BoxGeometry(14, 9, 10), makeMat(0x1b1e24), -28, -16, 6); // DC Jack
+addMesh('arduino_uno', gArd, new THREE.BoxGeometry(34, 8, 4), makeMat(0x191c22), 6, -6, 3); // ATmega328P
+addMesh('arduino_uno', gArd, new THREE.BoxGeometry(44, 3.5, 8), makeMat(0x181b20), 6, 22, 5); // Headers digitales
+addMesh('arduino_uno', gArd, new THREE.BoxGeometry(34, 3.5, 8), makeMat(0x181b20), 10, -22, 5); // Headers poder/analog
+const ardLedPwr = addMesh('arduino_uno', gArd, new THREE.SphereGeometry(1.5, 10, 10), makeMat(0x2ecc71, { em: 0x2ecc71 }), 22, 8, 2.5);
+const ardLedTx = addMesh('arduino_uno', gArd, new THREE.SphereGeometry(1.5, 10, 10), makeMat(0xffb020, { em: 0x000000 }), -10, 8, 2.5);
+addPartLabel('arduino_uno', 'Arduino UNO R3', 0, 0, 22);
+
+// 2. Cable USB-B
+const gUsb = registerPart('usb_cable', scene, -252, -153, 10);
+addMesh('usb_cable', gUsb, new THREE.BoxGeometry(16, 11, 9), makeMat(0x334155), 0, 0, 0);
+addMesh('usb_cable', gUsb, new THREE.CylinderGeometry(2.5, 2.5, 36, 12), makeMat(0x1e293b), -24, 0, 0, 0, 0, Math.PI / 2);
+addPartLabel('usb_cable', 'USB-B (PC)', -20, 0, 14);
+
+// 3. Protoboard 400 puntos en (-95, -160, 5)
+const gProto = registerPart('protoboard', scene, -95, -160, 5);
+addMesh('protoboard', gProto, new THREE.BoxGeometry(84, 55, 8), makeMat(0xe8edf3, { r: 0.65 }), 0, 0, 0);
+addMesh('protoboard', gProto, new THREE.BoxGeometry(78, 1.5, 0.5), makeMat(0xef4444), 0, 23, 4.2); // Riel +
+addMesh('protoboard', gProto, new THREE.BoxGeometry(78, 1.5, 0.5), makeMat(0x3b82f6), 0, 19, 4.2); // Riel -
+addMesh('protoboard', gProto, new THREE.BoxGeometry(78, 1.5, 0.5), makeMat(0xef4444), 0, -19, 4.2);
+addMesh('protoboard', gProto, new THREE.BoxGeometry(78, 1.5, 0.5), makeMat(0x3b82f6), 0, -23, 4.2);
+addMesh('protoboard', gProto, new THREE.BoxGeometry(78, 3, 1), makeMat(0xcbd5e1), 0, 0, 4); // Canal central
+addPartLabel('protoboard', 'Protoboard (Bus +5V/GND)', 0, 0, 16);
+
+// 4. Fuente Externa 5V 4A en (-160, -90, 14)
+const gPsu = registerPart('power_supply', scene, -160, -90, 14);
+addMesh('power_supply', gPsu, new THREE.BoxGeometry(76, 44, 26), makeMat(0x232933, { r: 0.6 }), 0, 0, 0);
+addMesh('power_supply', gPsu, new THREE.BoxGeometry(16, 18, 12), makeMat(0x16a34a), 42, 0, -4); // Bornera verde
+const psuLed = addMesh('power_supply', gPsu, new THREE.SphereGeometry(2, 12, 12), makeMat(0x22c55e, { em: 0x22c55e }), -24, 14, 13.5);
+addPartLabel('power_supply', 'Fuente 5V 4A DC', 0, 0, 24);
+
+// 5. Capacitores Electrolíticos 3× 470 µF en la protoboard
+function makeCap(id, x, y, lbl) {
+  const g = registerPart(id, scene, x, y, 16);
+  addMesh(id, g, new THREE.CylinderGeometry(5, 5, 13, 20), makeMat(0x1d4ed8, { r: 0.35 }), 0, 0, 2, Math.PI / 2, 0, 0);
+  addMesh(id, g, new THREE.CylinderGeometry(4.6, 4.6, 1, 20), makeMat(0xd1d5db, { m: 0.85, r: 0.2 }), 0, 0, 8.6, Math.PI / 2, 0, 0); // Tapa aluminio
+  addMesh(id, g, new THREE.BoxGeometry(2, 1.2, 12), makeMat(0xe2e8f0), 0, -4.6, 2); // Franja negativa
+  addMesh(id, g, new THREE.CylinderGeometry(0.45, 0.45, 8, 8), makeMat(0xd0d7e0, { m: 0.9 }), 0, 2.5, -7, Math.PI / 2, 0, 0); // Pata +
+  addMesh(id, g, new THREE.CylinderGeometry(0.45, 0.45, 8, 8), makeMat(0xd0d7e0, { m: 0.9 }), 0, -2.5, -7, Math.PI / 2, 0, 0); // Pata -
+  addPartLabel(id, lbl, 0, 0, 15);
+}
+makeCap('cap_elec_1', -122, -139, '470µF #1');
+makeCap('cap_elec_2', -104, -139, '470µF #2');
+makeCap('cap_elec_3', -86, -139, '470µF #3');
+
+// 6. Capacitor Cerámico 100 nF
+const gCapCer = registerPart('cap_ceramic', scene, -68, -139, 14);
+addMesh('cap_ceramic', gCapCer, new THREE.SphereGeometry(3.8, 16, 12), makeMat(0xd97706, { r: 0.4 }), 0, 0, 2);
+addMesh('cap_ceramic', gCapCer, new THREE.CylinderGeometry(0.4, 0.4, 7, 8), makeMat(0xd0d7e0, { m: 0.9 }), 0, 2, -4, Math.PI / 2, 0, 0);
+addMesh('cap_ceramic', gCapCer, new THREE.CylinderGeometry(0.4, 0.4, 7, 8), makeMat(0xd0d7e0, { m: 0.9 }), 0, -2, -4, Math.PI / 2, 0, 0);
+addPartLabel('cap_ceramic', '100nF', 0, 0, 12);
+
+// 7. LED + Resistencia 220 Ω
+const gLedR = registerPart('led_resistor', scene, -66, -181, 13);
+const busLedMesh = addMesh('led_resistor', gLedR, new THREE.SphereGeometry(2.8, 14, 14), makeMat(0x22c55e, { em: 0x22c55e }), 6, 0, 3);
+addMesh('led_resistor', gLedR, new THREE.CylinderGeometry(1.5, 1.5, 8, 12), makeMat(0xd6c7a9), -6, 0, 0, 0, 0, Math.PI / 2); // R220
+addPartLabel('led_resistor', 'LED + 220Ω', 0, 0, 12);
+
+// ---------------- Cables 3D Dinámicos ----------------
+const wiresGroup = new THREE.Group(); scene.add(wiresGroup);
+const WIRE_DEFS = [
+  // Potencia
+  { partId: 'wires_power', color: 0xff3b3b, from: 'power_supply', fOff: [42, 4, 0], to: 'protoboard', tOff: [-35, 23, 5], lift: 12 },
+  { partId: 'wires_power', color: 0x22262e, from: 'power_supply', fOff: [42, -4, 0], to: 'protoboard', tOff: [-35, 19, 5], lift: 8 },
+  { partId: 'wires_power', color: 0x22262e, from: 'arduino_uno', fOff: [10, -22, 8], to: 'protoboard', tOff: [-30, -23, 5], lift: 18 }, // GND común
+  { partId: 'wires_power', color: 0xff3b3b, from: 'protoboard', fOff: [30, 23, 5], to: 'servo_1', tOff: [-15, 0, 0], lift: 18 },
+  { partId: 'wires_power', color: 0x22262e, from: 'protoboard', fOff: [34, 19, 5], to: 'servo_1', tOff: [-15, 4, 0], lift: 15 },
+  { partId: 'wires_power', color: 0xff3b3b, from: 'protoboard', fOff: [22, 23, 5], to: 'servo_2', tOff: [0, -10, 0], lift: 30 },
+  { partId: 'wires_power', color: 0xff3b3b, from: 'protoboard', fOff: [14, 23, 5], to: 'servo_3', tOff: [0, -10, 0], lift: 40 },
+  // Señal PWM
+  { partId: 'wires_pwm', color: 0xffb020, from: 'arduino_uno', fOff: [16, 22, 8], to: 'servo_1', tOff: [-15, -4, 0], lift: 28 },
+  { partId: 'wires_pwm', color: 0x3d8bfd, from: 'arduino_uno', fOff: [20, 22, 8], to: 'servo_2', tOff: [4, -10, 0], lift: 42 },
+  { partId: 'wires_pwm', color: 0x2ecc71, from: 'arduino_uno', fOff: [24, 22, 8], to: 'servo_3', tOff: [4, -10, 0], lift: 55 },
+];
+
+WIRE_DEFS.forEach(w => {
+  const mat = new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.45 });
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  mesh.castShadow = true;
+  mesh.userData.partId = w.partId;
+  mesh.userData.def = w;
+  mesh.userData.origColor = w.color;
+  wiresGroup.add(mesh);
+  wireMeshes.push(mesh);
+});
+
+const tmpV1 = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpMid = new THREE.Vector3();
+function updateWires() {
+  if (!wiresGroup.visible) return;
+  scene.updateMatrixWorld(true);
+  for (const m of wireMeshes) {
+    const d = m.userData.def;
+    const g1 = partGroups[d.from].group, g2 = partGroups[d.to].group;
+    tmpV1.set(...d.fOff).applyMatrix4(g1.matrixWorld);
+    tmpV2.set(...d.tOff).applyMatrix4(g2.matrixWorld);
+    tmpMid.addVectors(tmpV1, tmpV2).multiplyScalar(0.5);
+    tmpMid.z += d.lift;
+    const curve = new THREE.CatmullRomCurve3([tmpV1.clone(), tmpMid.clone(), tmpV2.clone()]);
+    m.geometry.dispose();
+    m.geometry = new THREE.TubeGeometry(curve, 16, 1.15, 6, false);
+  }
+}
+
+// Trayectoria & Espacio de trabajo
+const TRAIL_N = 3000, trailPos = new Float32Array(TRAIL_N * 3), trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3)); trailGeo.setDrawRange(0, 0);
+const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({ color: 0xffd23f }));
+trail.frustumCulled = false; scene.add(trail);
+let trailCount = 0; const lastTrail = new THREE.Vector3(1e9, 0, 0);
+function pushTrail(p) {
+  if (lastTrail.distanceTo(p) < 1.2) return;
+  lastTrail.copy(p);
+  if (trailCount >= TRAIL_N) { trailPos.copyWithin(0, 3); trailCount--; }
+  trailPos.set([p.x, p.y, p.z], trailCount * 3); trailCount++;
+  trailGeo.setDrawRange(0, trailCount); trailGeo.attributes.position.needsUpdate = true;
+}
+function clearTrail() { trailCount = 0; trailGeo.setDrawRange(0, 0); lastTrail.set(1e9, 0, 0); }
+
+let workPts = null;
+function buildWorkspace() {
+  if (workPts) { scene.remove(workPts); workPts.geometry.dispose(); }
+  const pos = [], col = [], c = new THREE.Color();
+  for (let a = 0; a <= 180; a += 12) for (let b = 0; b <= 180; b += 6) for (let e = 0; e <= 180; e += 6) {
+    const p = fk(servoToTheta(0, a), servoToTheta(1, b), servoToTheta(2, e));
+    pos.push(p.x, p.y, p.z);
+    if (p.z < 0 || p.elbowZ < 0) c.set(0xff4040); else c.setHSL(0.6 - Math.min(1, p.z / 300) * 0.6, 0.8, 0.55);
+    col.push(c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  workPts = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.2, vertexColors: true, transparent: true, opacity: 0.5 }));
+  workPts.visible = $('vWork').checked;
+  scene.add(workPts);
+}
+
+// ---------------- Despiece (Exploded View) ----------------
+function applyExplode(val) {
+  explode = val;
+  const pct = Math.round(val * 100);
+  $('explodeSlider').value = pct; $('explodeQuick').value = pct;
+  $('explodePct').textContent = pct + '%'; $('explodeQuickTxt').textContent = pct + '%';
+  for (const p of PARTS) {
+    const pg = partGroups[p.id];
+    if (!pg) continue;
+    pg.group.position.copy(pg.basePos).addScaledVector(p.explode, explode);
+  }
+  updateWires();
+}
+$('explodeSlider').addEventListener('input', e => { explodeAnimTarget = null; applyExplode(+e.target.value / 100); });
+$('explodeQuick').addEventListener('input', e => { explodeAnimTarget = null; applyExplode(+e.target.value / 100); });
+$('exp0').onclick = () => { explodeAnimTarget = 0; };
+$('exp50').onclick = () => { explodeAnimTarget = 0.5; };
+$('exp100').onclick = () => { explodeAnimTarget = 1; };
+$('expAnim').onclick = () => { explodeAnimTarget = explode > 0.5 ? 0 : 1; };
+
+// ---------------- Buscador de Materiales (BOM) & Inspector ----------------
+let activeCat = 'all';
+function renderBOM() {
+  const q = $('bomSearch').value.trim().toLowerCase();
+  const filtered = PARTS.filter(p => {
+    if (activeCat !== 'all' && p.cat !== activeCat) return false;
+    if (!q) return true;
+    const hay = `${p.name} ${p.cat} ${p.specs} ${p.tags} ${p.conns.map(c => c.label).join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  });
+  $('bomList').innerHTML = filtered.map(p => `
+    <li class="bom-item ${selectedPartId === p.id ? 'active' : ''}" data-id="${p.id}">
+      <span class="bom-dot" style="background:${p.color}"></span>
+      <div>
+        <div class="bom-title">${p.name}</div>
+        <div class="bom-sub">${p.cat}</div>
+      </div>
+      <span class="bom-qty">${p.qty}</span>
+    </li>
+  `).join('') || '<li class="muted" style="padding:12px;text-align:center">Sin coincidencias. Prueba "capacitor", "D9", "MG996R" o "tornillo".</li>';
+}
+
+function selectPart(id, focus = false) {
+  selectedPartId = id;
+  renderBOM();
+  const p = PART_MAP[id];
+  if (!p) {
+    $('selPill').style.display = 'none';
+    updateHighlights();
+    return;
+  }
+  $('selPill').style.display = 'flex';
+  $('selName').textContent = p.name;
+  $('inspector').innerHTML = `
+    <h3><span class="bom-dot" style="background:${p.color}"></span>${p.name}</h3>
+    <div><span class="badge">${p.cat}</span> <span class="badge">${p.qty}</span></div>
+    <div class="muted" style="font-size:11.5px;margin-top:6px">${p.specs}</div>
+    <div class="btns">
+      <button class="primary" id="btnFocus">🎯 Enfocar en 3D</button>
+      <button id="btnIso">${isolatedPartId === id ? '👁 Mostrar todo' : '👁 Aislar pieza'}</button>
+    </div>
+    <div class="sec-title">🔌 Cómo está conectado</div>
+    ${p.conns.map(c => `
+      <div class="conn-row" data-jump="${c.to}">
+        <span class="wire-swatch" style="background:${c.color}"></span>
+        <span>${c.label}</span>
+      </div>`).join('')}
+    <div class="sec-title">🔧 Cómo se ensambla</div>
+    <ol class="step-list">${p.steps.map(s => `<li>${s}</li>`).join('')}</ol>
+  `;
+  $('btnFocus').onclick = () => focusPart(id);
+  $('btnIso').onclick = () => { isolatedPartId = (isolatedPartId === id) ? null : id; selectPart(id, false); };
+  $('inspector').querySelectorAll('[data-jump]').forEach(el => el.onclick = () => selectPart(el.dataset.jump, true));
+  updateHighlights();
+  if (focus) focusPart(id);
+}
+
+function focusPart(id) {
+  const pg = partGroups[id];
+  if (!pg) return;
+  const wp = new THREE.Vector3();
+  pg.group.getWorldPosition(wp);
+  controls.target.copy(wp);
+  camera.position.set(wp.x + 170, wp.y - 190, wp.z + 130);
+  controls.update();
+}
+
+function updateHighlights() {
+  const connectedIds = new Set();
+  if (selectedPartId && PART_MAP[selectedPartId]) {
+    connectedIds.add(selectedPartId);
+    PART_MAP[selectedPartId].conns.forEach(c => connectedIds.add(c.to));
+  }
+  for (const p of PARTS) {
+    const pg = partGroups[p.id];
+    if (!pg) continue;
+    const isSel = p.id === selectedPartId;
+    const isDimmed = isolatedPartId && isolatedPartId !== p.id && !connectedIds.has(p.id);
+    for (const m of pg.meshes) {
+      m.material.transparent = isDimmed;
+      m.material.opacity = isDimmed ? 0.16 : 1;
+      if (isSel) m.material.emissive.setHex(0x284b7a);
+      else m.material.emissive.setHex(m.userData.origEmissive);
+    }
+  }
+  for (const wm of wireMeshes) {
+    const d = wm.userData.def;
+    const rel = selectedPartId && (d.partId === selectedPartId || d.from === selectedPartId || d.to === selectedPartId);
+    wm.material.transparent = !!isolatedPartId && !rel;
+    wm.material.opacity = (isolatedPartId && !rel) ? 0.15 : 1;
+    wm.material.emissive.setHex(rel ? 0x333333 : 0x000000);
+  }
+}
+
+$('bomSearch').addEventListener('input', renderBOM);
+$('catPills').addEventListener('click', e => {
+  const pill = e.target.closest('.pill'); if (!pill) return;
+  $('catPills').querySelectorAll('.pill').forEach(x => x.classList.remove('active'));
+  pill.classList.add('active'); activeCat = pill.dataset.cat; renderBOM();
+});
+$('bomList').addEventListener('click', e => {
+  const li = e.target.closest('.bom-item'); if (!li) return;
+  selectPart(li.dataset.id, true);
+});
+$('pillIsolate').onclick = () => { if (!selectedPartId) return; isolatedPartId = (isolatedPartId === selectedPartId) ? null : selectedPartId; selectPart(selectedPartId, false); };
+$('pillClear').onclick = () => { isolatedPartId = null; selectPart(null); };
+$('resetIsolate').onclick = () => { isolatedPartId = null; updateHighlights(); if (selectedPartId) selectPart(selectedPartId); };
+
+// Raycasting al hacer clic en el canvas 3D
+const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let downPos = { x: 0, y: 0 };
+renderer.domElement.addEventListener('pointerdown', e => { downPos = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5) return; // fue drag de órbita
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(scene.children, true).filter(h => h.object.userData.partId);
+  if (hits.length) {
+    const pid = hits[0].object.userData.partId;
+    document.querySelector('[data-tab="bom"]').click();
+    selectPart(pid, false);
+  }
+});
+
+// Clic en nodos del diagrama SVG
+document.querySelectorAll('.svg-node').forEach(n => n.addEventListener('click', () => {
+  document.querySelector('[data-tab="bom"]').click();
+  selectPart(n.dataset.part, true);
+}));
+
+// ---------------- Tabs & UI Controls ----------------
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.tab-body').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  $('tab-' + t.dataset.tab).classList.add('active');
+});
+
+function setTarget(arr, sync = true) {
+  arr.forEach((v, i) => tgt[i] = Math.max(0, Math.min(180, v)));
+  if (sync) for (let i = 0; i < 3; i++) { $('s' + (i + 1)).value = tgt[i].toFixed(0); $('n' + (i + 1)).value = Math.round(tgt[i]); }
+}
+for (let i = 0; i < 3; i++) {
+  const s = $('s' + (i + 1)), n = $('n' + (i + 1));
+  s.addEventListener('input', () => { n.value = s.value; tgt[i] = +s.value; stopPlay(); });
+  n.addEventListener('input', () => { const v = Math.max(0, Math.min(180, +n.value || 0)); s.value = v; tgt[i] = v; stopPlay(); });
+}
+$('speed').addEventListener('input', e => { speed = +e.target.value; $('speedTxt').textContent = speed + '°/s'; });
+$('home').onclick = () => { stopPlay(); setTarget([90, 90, 90]); };
+$('randomBtn').onclick = () => {
+  stopPlay();
+  for (let k = 0; k < 200; k++) {
+    const r = [Math.random() * 180, Math.random() * 180, Math.random() * 180].map(Math.round);
+    const p = fk(...r.map((v, i) => servoToTheta(i, v)));
+    if (p.z > 8 && p.elbowZ > 8) { setTarget(r); return; }
+  }
+};
+$('ikGo').onclick = () => {
+  stopPlay();
+  const r = ik(+$('ikx').value, +$('iky').value, +$('ikz').value, $('elbow').value);
+  const m = $('ikMsg');
+  if (r.error) { m.className = 'msg err'; m.textContent = '✖ ' + r.error; return; }
+  setTarget(r.sol.sv);
+  m.className = 'msg ok';
+  m.textContent = `✔ Servos: ${r.sol.sv.map(v => v.toFixed(1) + '°').join(' · ')}`;
+};
+$('ikCur').onclick = () => {
+  const p = fk(...cur.map((s, i) => servoToTheta(i, s)));
+  $('ikx').value = p.x.toFixed(1); $('iky').value = p.y.toFixed(1); $('ikz').value = p.z.toFixed(1);
+};
+
+// Poses & Export
+let poses = JSON.parse(localStorage.getItem('brazo_poses') || '[]');
+let playing = false, playIdx = 0, waitUntil = 0;
+const savePoses = () => localStorage.setItem('brazo_poses', JSON.stringify(poses));
+function renderPoses() {
+  $('poses').innerHTML = poses.map((p, i) => `<li data-i="${i}" class="${playing && i === playIdx ? 'active' : ''}"><span>#${i + 1} (${p.join(', ')})</span><button data-del="${i}">✕</button></li>`).join('') || '<li class="muted">Sin poses guardadas.</li>';
+}
+$('poses').addEventListener('click', e => {
+  if (e.target.dataset.del !== undefined) { poses.splice(+e.target.dataset.del, 1); savePoses(); renderPoses(); return; }
+  const li = e.target.closest('li[data-i]'); if (li) { stopPlay(); setTarget(poses[+li.dataset.i]); }
+});
+function addPose() { poses.push(tgt.map(Math.round)); savePoses(); renderPoses(); }
+$('addPose').onclick = addPose;
+$('clearPoses').onclick = () => { poses = []; savePoses(); stopPlay(); renderPoses(); };
+function stopPlay() { playing = false; $('play').textContent = '▶ Reproducir'; renderPoses(); }
+$('play').onclick = () => {
+  if (playing) return stopPlay();
+  if (!poses.length) return;
+  playing = true; playIdx = 0; waitUntil = 0; setTarget(poses[0]); $('play').textContent = '⏹ Detener'; renderPoses();
+};
+
+function showModal(title, text) { $('modalTitle').textContent = title; $('modalText').value = text; $('modal').style.display = 'flex'; }
+$('closeModal').onclick = () => $('modal').style.display = 'none';
+$('copyBtn').onclick = () => { navigator.clipboard.writeText($('modalText').value); $('copyBtn').textContent = '¡Copiado!'; setTimeout(() => $('copyBtn').textContent = 'Copiar', 1200); };
+$('exportPy').onclick = () => {
+  const list = poses.length ? poses : [tgt.map(Math.round)];
+  showModal('Python (pyFirmata2)', `from pyfirmata2 import Arduino\nimport time\nboard = Arduino(Arduino.AUTODETECT)\ns1, s2, s3 = board.get_pin('d:9:s'), board.get_pin('d:10:s'), board.get_pin('d:11:s')\nposes = [${list.map(p => `(${p.join(', ')})`).join(', ')}]\nfor p in poses:\n    s1.write(p[0]); s2.write(p[1]); s3.write(p[2])\n    time.sleep(${(+$('pause').value / 1000).toFixed(2)})\nboard.exit()`);
+};
+$('exportCsv').onclick = () => {
+  const list = poses.length ? poses : [tgt.map(Math.round)];
+  showModal('CSV de poses', 'pose,s1,s2,s3\n' + list.map((p, i) => `${i + 1},${p.join(',')}`).join('\n'));
+};
+
+// Circuito ON/OFF y Capacitores
+$('pwrBtn').onclick = () => {
+  powerOn = !powerOn;
+  $('pwrBtn').textContent = powerOn ? 'Fuente 5V: ON' : 'Fuente 5V: OFF';
+  $('pwrBtn').className = powerOn ? 'primary' : 'danger';
+};
+$('capsChk').onchange = e => { capsConnected = e.target.checked; };
+
+// Capas visibles & Cámaras
+function applyViewToggles() {
+  wiresGroup.visible = $('vWires').checked;
+  allLabels.forEach(l => l.visible = $('vLabels').checked);
+  axesGroups.forEach(g => g.visible = $('vAxes').checked);
+  trail.visible = $('vTrail').checked;
+  if (workPts) workPts.visible = $('vWork').checked;
+  if (wiresGroup.visible) updateWires();
+}
+['vWires', 'vLabels', 'vAxes', 'vTrail'].forEach(id => $(id).addEventListener('change', applyViewToggles));
+$('vWork').addEventListener('change', () => { if (!workPts) buildWorkspace(); applyViewToggles(); });
+$('clearTrail').onclick = clearTrail;
+
+const cams = {
+  iso: { pos: [340, -430, 310], tgt: [-40, -30, 90] },
+  circuit: { pos: [-130, -350, 175], tgt: [-135, -145, 15] },
+  front: { pos: [0, -560, 130], tgt: [0, 0, 110] },
+  side: { pos: [560, 0, 130], tgt: [0, 0, 110] },
+  top: { pos: [0, -1, 660], tgt: [-40, -40, 0] }
+};
+document.querySelectorAll('[data-cam]').forEach(b => b.onclick = () => {
+  const c = cams[b.dataset.cam];
+  camera.position.set(...c.pos); controls.target.set(...c.tgt); controls.update();
+});
+
+const keys = { q: [0, 1], a: [0, -1], w: [1, 1], s: [1, -1], e: [2, 1], d: [2, -1] };
+window.addEventListener('keydown', ev => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  const k = keys[ev.key.toLowerCase()];
+  if (k) { stopPlay(); const t = [...tgt]; t[k[0]] += k[1] * 2; setTarget(t); }
+  if (ev.code === 'Space') { ev.preventDefault(); addPose(); }
+});
+
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); labelRenderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+// ---------------- Actualización Cinemática y Eléctrica ----------------
+let lastUI = '';
+function updateArmAndTelemetry(movingCount, now) {
+  const th = cur.map((s, i) => servoToTheta(i, s));
+  const rows = dhRows(...th), A = rows.map(r => dhMatrix(...r));
+  const T1 = A[0].clone(), T2 = T1.clone().multiply(A[1]), T3 = T2.clone().multiply(A[2]);
+  frames[0].matrix.identity(); frames[1].matrix.copy(T1); frames[2].matrix.copy(T2); frames[3].matrix.copy(T3);
+  frames.forEach(f => f.matrixWorldNeedsUpdate = true);
+  waistPivot.rotation.z = th[0] * DEG;
+
+  const p = fk(...th);
+  if ($('vTrail').checked && explode === 0) pushTrail(new THREE.Vector3(p.x, p.y, p.z));
+
+  // Telemetría eléctrica realista
+  const baseI = powerOn ? 0.09 : 0;
+  const servoI = powerOn ? (0.04 * 3 + movingCount * 0.72) : 0;
+  const iTot = baseI + servoI;
+  const drop = powerOn ? (capsConnected ? iTot * 0.05 : iTot * 0.42) : 5.0;
+  const vBus = Math.max(0, 5.05 - drop);
+  const ripple = powerOn ? (capsConnected ? 12 + movingCount * 16 : 65 + movingCount * 240) : 0;
+
+  $('vBus').textContent = vBus.toFixed(2) + ' V';
+  $('vBus').style.color = (!powerOn || vBus < 4.4) ? 'var(--warn)' : 'var(--ok)';
+  $('iTot').textContent = iTot.toFixed(2) + ' A';
+  $('vRip').textContent = ripple + ' mVpp';
+  const pwms = cur.map(s => Math.round(500 + (s / 180) * 2000));
+  $('pwmTxt').textContent = pwms.join('/') + ' µs';
+
+  const es = $('elecStatus');
+  if (!powerOn) {
+    es.className = 'msg err'; es.textContent = '⚠ Fuente 5V apagada. Los servos no tienen torque ni movimiento.';
+  } else if (!capsConnected && movingCount >= 2) {
+    es.className = 'msg err'; es.textContent = '⚠ Caída de tensión por falta de capacitores: riesgo de reset en servos.';
+  } else {
+    es.className = 'msg ok'; es.textContent = capsConnected ? '✔ Bus estable. Capacitores filtrando picos de corriente.' : '⚡ Funcionando sin capacitores (rizado elevado).';
+  }
+
+  // LEDs 3D
+  psuLed.material.emissive.setHex(powerOn ? 0x22c55e : 0x000000);
+  busLedMesh.material.emissive.setHex(powerOn ? 0x22c55e : 0x000000);
+  ardLedTx.material.emissive.setHex((movingCount > 0 && Math.floor(now / 90) % 2 === 0) ? 0xffb020 : 0x000000);
+
+  if (movingCount > 0) updateWires();
+
+  const key = cur.map(v => v.toFixed(1)).join() + vBus.toFixed(2) + explode.toFixed(2);
+  if (key === lastUI) return;
+  lastUI = key;
+
+  $('px').textContent = p.x.toFixed(1); $('py').textContent = p.y.toFixed(1); $('pz').textContent = p.z.toFixed(1);
+  th.forEach((t, i) => $('th' + (i + 1)).textContent = `θ${'₁₂₃'[i]} = ${t.toFixed(1)}°`);
+  $('warn').style.display = (p.z < 0 || p.elbowZ < 0) ? 'block' : 'none';
+  $('hud').innerHTML =
+    `<span style="color:var(--j1)">S1 D9 </span> ${cur[0].toFixed(1).padStart(5)}° · <span style="color:var(--j2)">S2 D10</span> ${cur[1].toFixed(1).padStart(5)}° · <span style="color:var(--j3)">S3 D11</span> ${cur[2].toFixed(1).padStart(5)}°<br>` +
+    `<span class="muted">TCP:</span> (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}) mm · <span class="muted">Bus:</span> ${vBus.toFixed(2)}V / ${iTot.toFixed(2)}A`;
+
+  const sym = ['θ₁', 'θ₂ − 90', 'θ₃'];
+  $('dhTable').innerHTML = '<tr><th>Link</th><th>θᵢ</th><th>dᵢ</th><th>αᵢ</th><th>aᵢ</th><th>Actual</th></tr>' +
+    rows.map((r, i) => `<tr><td>${i + 1}</td><td>${sym[i]}</td><td>${i === 0 ? r[1].toFixed(0) : 0}</td><td>${r[3]}°</td><td>${r[2]}</td><td>${r[0].toFixed(1)}°</td></tr>`).join('');
+  const e = T3.elements;
+  let html = '';
+  for (let r = 0; r < 4; r++) { html += '<tr>'; for (let c = 0; c < 4; c++) html += `<td>${(Math.abs(e[c * 4 + r]) < 5e-4 ? 0 : e[c * 4 + r]).toFixed(2)}</td>`; html += '</tr>'; }
+  $('matTable').innerHTML = html;
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+
+  if (explodeAnimTarget !== null) {
+    const diff = explodeAnimTarget - explode;
+    if (Math.abs(diff) < 0.02) { applyExplode(explodeAnimTarget); explodeAnimTarget = null; }
+    else applyExplode(explode + Math.sign(diff) * dt * 1.4);
+  }
+
+  let movingCount = 0;
+  if (powerOn) {
+    for (let i = 0; i < 3; i++) {
+      const diff = tgt[i] - cur[i], step = speed * dt;
+      if (Math.abs(diff) > step) { cur[i] += Math.sign(diff) * step; movingCount++; }
+      else if (Math.abs(diff) > 0.01) { cur[i] = tgt[i]; movingCount++; }
+      else cur[i] = tgt[i];
+    }
+  }
+  if (playing && movingCount === 0 && powerOn) {
+    if (!waitUntil) waitUntil = now + (+$('pause').value || 0);
+    else if (now >= waitUntil) {
+      waitUntil = 0; playIdx++;
+      if (playIdx >= poses.length) { if ($('loopChk').checked) playIdx = 0; else stopPlay(); }
+      if (playing) { setTarget(poses[playIdx]); renderPoses(); }
+    }
+  }
+
+  updateArmAndTelemetry(movingCount, now);
+  controls.update();
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+renderBOM();
+renderPoses();
+applyViewToggles();
+updateWires();
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

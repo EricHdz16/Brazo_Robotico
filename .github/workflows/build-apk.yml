@@ -1,0 +1,49 @@
+name: Compilar APK JARVIS 3GDL
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'control_movil/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Instalar dependencias de Capacitor
+        working-directory: control_movil
+        run: npm install
+
+      - name: Sincronizar assets web con Android
+        working-directory: control_movil
+        run: npx cap sync android
+
+      - name: Compilar APK Debug
+        working-directory: control_movil/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Subir APK compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-3GDL-APK
+          path: control_movil/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

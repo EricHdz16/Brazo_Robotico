@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <title>JARVIS 3GDL — Control Móvil</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #141c33;
+      --card-2: #1b2542;
+      --border: #2a375c;
+      --text: #eef2ff;
+      --muted: #93a3c7;
+      --accent: #6366f1;
+      --accent-2: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      overscroll-behavior: none;
+    }
+    .app {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: env(safe-area-inset-top, 12px) 14px calc(env(safe-area-inset-bottom, 16px) + 16px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 4px 2px;
+    }
+    .brand { display: flex; flex-direction: column; }
+    .brand h1 { margin: 0; font-size: 1.18rem; letter-spacing: 0.4px; }
+    .brand span { font-size: 0.76rem; color: var(--muted); }
+    .badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .badge {
+      font-size: 0.72rem; font-weight: 600;
+      padding: 4px 9px; border-radius: 999px;
+      background: var(--card-2); border: 1px solid var(--border);
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.warn { background: var(--warn); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+    }
+
+    /* Conexión */
+    .conn-toggle {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;
+    }
+    .mode-btn {
+      padding: 9px 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--card-2);
+      color: var(--muted); font-weight: 600; font-size: 0.85rem; cursor: pointer;
+    }
+    .mode-btn.active {
+      background: var(--accent); border-color: var(--accent-2); color: #fff;
+    }
+    .conn-row { display: flex; gap: 8px; }
+    .conn-row input {
+      flex: 1; background: #0d1428; border: 1px solid var(--border);
+      color: var(--text); border-radius: 10px; padding: 9px 11px; font-size: 0.9rem;
+    }
+    .btn {
+      border: none; border-radius: 10px; padding: 10px 14px;
+      font-weight: 600; font-size: 0.88rem; cursor: pointer;
+      color: #fff; background: var(--accent);
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn.secondary { background: var(--card-2); border: 1px solid var(--border); color: var(--text); }
+    .btn.ok { background: #16a34a; }
+    .btn.warn { background: #d97706; }
+    .btn.danger { background: #dc2626; }
+
+    /* Telemetría TCP */
+    .tcp-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    .tcp-item {
+      background: #0d1428; border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px; text-align: center;
+    }
+    .tcp-item small { display: block; color: var(--muted); font-size: 0.7rem; }
+    .tcp-item strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+    .alerta-z {
+      margin-top: 8px; padding: 7px 10px; border-radius: 8px;
+      background: rgba(239, 68, 68, 0.16); border: 1px solid var(--danger);
+      color: #fca5a5; font-size: 0.8rem; display: none;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 4px;
+    }
+    .tab-btn {
+      background: transparent; border: none; color: var(--muted);
+      padding: 9px 6px; border-radius: 9px; font-weight: 600; font-size: 0.82rem; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; }
+    .panel { display: none; flex-direction: column; gap: 12px; }
+    .panel.active { display: flex; }
+
+    /* Sliders */
+    .servo-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px 14px;
+    }
+    .servo-head {
+      display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;
+    }
+    .servo-head .name { font-weight: 700; font-size: 0.95rem; }
+    .servo-head .val { font-variant-numeric: tabular-nums; color: var(--accent-2); font-weight: 700; }
+    input[type="range"] {
+      width: 100%; height: 34px; accent-color: var(--accent); cursor: pointer;
+    }
+    .nudge-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px;
+    }
+    .nudge-btn {
+      padding: 8px 0; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card-2); color: var(--text); font-weight: 600; font-size: 0.85rem; cursor: pointer;
+    }
+    .nudge-btn:active { background: var(--accent); }
+
+    .actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    /* IK */
+    .ik-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }
+    .field input {
+      width: 100%; background: #0d1428; border: 1px solid var(--border);
+      color: var(--text); border-radius: 10px; padding: 10px; font-size: 0.95rem;
+    }
+
+    /* Posiciones */
+    .pos-list { display: flex; flex-direction: column; gap: 8px; }
+    .pos-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #0d1428; border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; gap: 8px;
+    }
+    .pos-info { font-size: 0.82rem; line-height: 1.35; }
+    .pos-info strong { color: var(--accent-2); }
+    .empty { color: var(--muted); text-align: center; padding: 18px 8px; font-size: 0.86rem; }
+
+    .toast {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      background: #1e293b; color: #fff; border: 1px solid var(--border);
+      padding: 9px 14px; border-radius: 10px; font-size: 0.82rem;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 99;
+      max-width: 90vw; text-align: center;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>JARVIS 3GDL</h1>
+        <span>Control Remoto → PC + Arduino</span>
+      </div>
+      <div class="badges">
+        <span class="badge"><span id="dot-pc" class="dot"></span><span id="txt-pc">Desconectado</span></span>
+        <span class="badge"><span id="dot-hw" class="dot warn"></span><span id="txt-hw">Simulación</span></span>
+      </div>
+    </header>
+
+    <!-- Panel de Conexión Híbrida -->
+    <section class="card">
+      <div class="conn-toggle">
+        <button id="btn-modo-usb" class="mode-btn active" type="button">🔌 Cable USB</button>
+        <button id="btn-modo-wifi" class="mode-btn" type="button">📶 Wi-Fi Local</button>
+      </div>
+      <div class="conn-row">
+        <input id="input-url" type="text" value="http://127.0.0.1:8765" placeholder="http://192.168.1.X:8765" />
+        <button id="btn-conectar" class="btn" type="button">Conectar</button>
+      </div>
+    </section>
+
+    <!-- Telemetría TCP -->
+    <section class="card">
+      <div class="tcp-grid">
+        <div class="tcp-item"><small>X (mm)</small><strong id="tcp-x">15.0</strong></div>
+        <div class="tcp-item"><small>Y (mm)</small><strong id="tcp-y">0.0</strong></div>
+        <div class="tcp-item"><small>Z (mm)</small><strong id="tcp-z">286.0</strong></div>
+      </div>
+      <div id="alerta-z" class="alerta-z">⚠ Alerta: Z &lt; 0 mm (posible choque con la mesa)</div>
+    </section>
+
+    <!-- Navegación -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="manual" type="button">Articulaciones</button>
+      <button class="tab-btn" data-tab="ik" type="button">Cinemática Inv.</button>
+      <button class="tab-btn" data-tab="posiciones" type="button">Posiciones</button>
+    </nav>
+
+    <!-- TAB 1: Manual -->
+    <section id="tab-manual" class="panel active">
+      <div class="servo-card">
+        <div class="servo-head">
+          <span class="name">Base (D9)</span>
+          <span class="val" id="val-s1">90° (θ1: 0°)</span>
+        </div>
+        <input id="sl-s1" type="range" min="0" max="180" value="90" />
+        <div class="nudge-row">
+          <button class="nudge-btn" data-s="s1" data-d="-10" type="button">-10°</button>
+          <button class="nudge-btn" data-s="s1" data-d="-1" type="button">-1°</button>
+          <button class="nudge-btn" data-s="s1" data-d="1" type="button">+1°</button>
+          <button class="nudge-btn" data-s="s1" data-d="10" type="button">+10°</button>
+        </div>
+      </div>
+
+      <div class="servo-card">
+        <div class="servo-head">
+          <span class="name">Hombro (D10)</span>
+          <span class="val" id="val-s2">90° (θ2: 0°)</span>
+        </div>
+        <input id="sl-s2" type="range" min="0" max="180" value="90" />
+        <div class="nudge-row">
+          <button class="nudge-btn" data-s="s2" data-d="-10" type="button">-10°</button>
+          <button class="nudge-btn" data-s="s2" data-d="-1" type="button">-1°</button>
+          <button class="nudge-btn" data-s="s2" data-d="1" type="button">+1°</button>
+          <button class="nudge-btn" data-s="s2" data-d="10" type="button">+10°</button>
+        </div>
+      </div>
+
+      <div class="servo-card">
+        <div class="servo-head">
+          <span class="name">Codo (D11)</span>
+          <span class="val" id="val-s3">90° (θ3: 0°)</span>
+        </div>
+        <input id="sl-s3" type="range" min="0" max="180" value="90" />
+        <div class="nudge-row">
+          <button class="nudge-btn" data-s="s3" data-d="-10" type="button">-10°</button>
+          <button class="nudge-btn" data-s="s3" data-d="-1" type="button">-1°</button>
+          <button class="nudge-btn" data-s="s3" data-d="1" type="button">+1°</button>
+          <button class="nudge-btn" data-s="s3" data-d="10" type="button">+10°</button>
+        </div>
+      </div>
+
+      <div class="actions-grid">
+        <button id="btn-home" class="btn warn" type="button">🏠 HOME (90°)</button>
+        <button id="btn-guardar" class="btn ok" type="button">💾 Guardar Posición</button>
+      </div>
+    </section>
+
+    <!-- TAB 2: Cinemática Inversa -->
+    <section id="tab-ik" class="panel">
+      <div class="card">
+        <div class="ik-grid">
+          <div class="field">
+            <label for="ik-x">X (mm)</label>
+            <input id="ik-x" type="number" step="1" value="15" />
+          </div>
+          <div class="field">
+            <label for="ik-y">Y (mm)</label>
+            <input id="ik-y" type="number" step="1" value="0" />
+          </div>
+          <div class="field">
+            <label for="ik-z">Z (mm)</label>
+            <input id="ik-z" type="number" step="1" value="286" />
+          </div>
+        </div>
+        <div class="actions-grid">
+          <button id="btn-ik-actual" class="btn secondary" type="button">Usar TCP actual</button>
+          <button id="btn-ik-mover" class="btn" type="button">Calcular y Mover</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Posiciones Guardadas -->
+    <section id="tab-posiciones" class="panel">
+      <div class="card">
+        <div class="actions-grid" style="margin-bottom: 10px;">
+          <button id="btn-guardar-2" class="btn ok" type="button">💾 Guardar Actual</button>
+          <button id="btn-limpiar" class="btn danger" type="button">🗑 Limpiar Lista</button>
+        </div>
+        <div id="pos-list" class="pos-list">
+          <div class="empty">Sin posiciones guardadas aún.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const USB_URL = "http://127.0.0.1:8765";
+    const els = {
+      btnUsb: document.getElementById("btn-modo-usb"),
+      btnWifi: document.getElementById("btn-modo-wifi"),
+      inputUrl: document.getElementById("input-url"),
+      btnConectar: document.getElementById("btn-conectar"),
+      dotPc: document.getElementById("dot-pc"),
+      txtPc: document.getElementById("txt-pc"),
+      dotHw: document.getElementById("dot-hw"),
+      txtHw: document.getElementById("txt-hw"),
+      tcpX: document.getElementById("tcp-x"),
+      tcpY: document.getElementById("tcp-y"),
+      tcpZ: document.getElementById("tcp-z"),
+      alertaZ: document.getElementById("alerta-z"),
+      s1: document.getElementById("sl-s1"),
+      s2: document.getElementById("sl-s2"),
+      s3: document.getElementById("sl-s3"),
+      v1: document.getElementById("val-s1"),
+      v2: document.getElementById("val-s2"),
+      v3: document.getElementById("val-s3"),
+      ikX: document.getElementById("ik-x"),
+      ikY: document.getElementById("ik-y"),
+      ikZ: document.getElementById("ik-z"),
+      posList: document.getElementById("pos-list"),
+      toast: document.getElementById("toast"),
+    };
+
+    let modo = localStorage.getItem("jarvis_modo") || "usb";
+    let wifiUrl = localStorage.getItem("jarvis_wifi_url") || "http://192.168.1.100:8765";
+    let arrastrando = false;
+    let ultimoEnvio = 0;
+    let timerEnvio = null;
+    let ultimoEstado = null;
+
+    // Si se abre directo desde el servidor web de JARVIS (/control), usar ese mismo origen
+    if (window.location.protocol.startsWith("http") && window.location.port === "8765") {
+      wifiUrl = window.location.origin;
+      if (window.location.hostname !== "127.0.0.1" && window.location.hostname !== "localhost") {
+        modo = "wifi";
+      }
+    }
+
+    function baseUrl() {
+      return els.inputUrl.value.trim().replace(/\/+$/, "");
+    }
+
+    function showToast(msg) {
+      els.toast.textContent = msg;
+      els.toast.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => els.toast.classList.remove("show"), 2400);
+    }
+
+    function setModo(nuevoModo) {
+      modo = nuevoModo;
+      localStorage.setItem("jarvis_modo", modo);
+      els.btnUsb.classList.toggle("active", modo === "usb");
+      els.btnWifi.classList.toggle("active", modo === "wifi");
+      if (modo === "usb") {
+        els.inputUrl.value = USB_URL;
+      } else {
+        els.inputUrl.value = wifiUrl;
+      }
+      sincronizarEstado();
+    }
+
+    els.btnUsb.addEventListener("click", () => setModo("usb"));
+    els.btnWifi.addEventListener("click", () => setModo("wifi"));
+    els.btnConectar.addEventListener("click", () => {
+      if (modo === "wifi") {
+        wifiUrl = baseUrl();
+        localStorage.setItem("jarvis_wifi_url", wifiUrl);
+      }
+      sincronizarEstado(true);
+    });
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    function actualizarEtiquetasLocal() {
+      const s1 = Number(els.s1.value);
+      const s2 = Number(els.s2.value);
+      const s3 = Number(els.s3.value);
+      els.v1.textContent = `${s1}° (θ1: ${s1 - 90 >= 0 ? "+" : ""}${s1 - 90}°)`;
+      els.v2.textContent = `${s2}° (θ2: ${s2 - 90 >= 0 ? "+" : ""}${s2 - 90}°)`;
+      els.v3.textContent = `${s3}° (θ3: ${s3 - 90 >= 0 ? "+" : ""}${s3 - 90}°)`;
+    }
+
+    async function apiPost(ruta, payload = {}) {
+      const res = await fetch(baseUrl() + ruta, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function enviarServos(inmediato = false) {
+      const ahora = Date.now();
+      const ejecutar = async () => {
+        ultimoEnvio = Date.now();
+        try {
+          await apiPost("/mover", {
+            s1: Number(els.s1.value),
+            s2: Number(els.s2.value),
+            s3: Number(els.s3.value),
+            enviar: true,
+          });
+        } catch (e) {
+          marcarDesconectado();
+        }
+      };
+
+      if (inmediato || ahora - ultimoEnvio >= 70) {
+        clearTimeout(timerEnvio);
+        ejecutar();
+      } else {
+        clearTimeout(timerEnvio);
+        timerEnvio = setTimeout(ejecutar, 70);
+      }
+    }
+
+    [els.s1, els.s2, els.s3].forEach((sl) => {
+      sl.addEventListener("pointerdown", () => { arrastrando = true; });
+      sl.addEventListener("pointerup", () => { arrastrando = false; enviarServos(true); });
+      sl.addEventListener("pointercancel", () => { arrastrando = false; });
+      sl.addEventListener("input", () => {
+        actualizarEtiquetasLocal();
+        enviarServos(false);
+      });
+    });
+
+    document.querySelectorAll(".nudge-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sl = els[btn.dataset.s];
+        const delta = Number(btn.dataset.d);
+        sl.value = Math.max(0, Math.min(180, Number(sl.value) + delta));
+        actualizarEtiquetasLocal();
+        enviarServos(true);
+      });
+    });
+
+    document.getElementById("btn-home").addEventListener("click", async () => {
+      try {
+        await apiPost("/home");
+        showToast("Moviendo a HOME (90°, 90°, 90°)");
+        setTimeout(sincronizarEstado, 120);
+      } catch (e) { showToast("Error: " + e.message); }
+    });
+
+    async function guardarPos() {
+      try {
+        await apiPost("/guardar");
+        showToast("Posición guardada en JARVIS");
+        setTimeout(sincronizarEstado, 150);
+      } catch (e) { showToast("Error: " + e.message); }
+    }
+    document.getElementById("btn-guardar").addEventListener("click", guardarPos);
+    document.getElementById("btn-guardar-2").addEventListener("click", guardarPos);
+
+    document.getElementById("btn-limpiar").addEventListener("click", async () => {
+      try {
+        await apiPost("/limpiar");
+        showToast("Lista de posiciones limpiada");
+        setTimeout(sincronizarEstado, 150);
+      } catch (e) { showToast("Error: " + e.message); }
+    });
+
+    document.getElementById("btn-ik-actual").addEventListener("click", () => {
+      if (!ultimoEstado) return;
+      els.ikX.value = ultimoEstado.x;
+      els.ikY.value = ultimoEstado.y;
+      els.ikZ.value = ultimoEstado.z;
+    });
+
+    document.getElementById("btn-ik-mover").addEventListener("click", async () => {
+      try {
+        const res = await apiPost("/ik", {
+          x: Number(els.ikX.value),
+          y: Number(els.ikY.value),
+          z: Number(els.ikZ.value),
+        });
+        showToast(`IK aplicada: (${res.s1}°, ${res.s2}°, ${res.s3}°)`);
+        setTimeout(sincronizarEstado, 150);
+      } catch (e) {
+        showToast("⚠ " + e.message);
+      }
+    });
+
+    function marcarDesconectado() {
+      els.dotPc.className = "dot";
+      els.txtPc.textContent = "Desconectado";
+    }
+
+    function renderPosiciones(lista) {
+      if (!lista || lista.length === 0) {
+        els.posList.innerHTML = '<div class="empty">Sin posiciones guardadas aún.</div>';
+        return;
+      }
+      els.posList.innerHTML = "";
+      lista.forEach((p) => {
+        const div = document.createElement("div");
+        div.className = "pos-item";
+        div.innerHTML = `
+          <div class="pos-info">
+            <strong>#${p.id}</strong> — S(${p.S1_D9}°, ${p.S2_D10}°, ${p.S3_D11}°)<br/>
+            TCP: X=${p.X_mm}, Y=${p.Y_mm}, Z=${p.Z_mm} mm
+          </div>
+          <button class="btn secondary" type="button">Ir</button>
+        `;
+        div.querySelector("button").addEventListener("click", async () => {
+          try {
+            await apiPost("/ir_posicion", { id: p.id });
+            showToast(`Yendo a posición #${p.id}`);
+            setTimeout(sincronizarEstado, 150);
+          } catch (e) { showToast("Error: " + e.message); }
+        });
+        els.posList.appendChild(div);
+      });
+    }
+
+    async function sincronizarEstado(notificar = false) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 1500);
+        const res = await fetch(baseUrl() + "/estado", { signal: ctrl.signal, cache: "no-store" });
+        clearTimeout(t);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        ultimoEstado = data;
+
+        els.dotPc.className = "dot ok";
+        els.txtPc.textContent = "PC Conectada";
+        if (data.arduino_conectado) {
+          els.dotHw.className = "dot ok";
+          els.txtHw.textContent = "Arduino " + (data.puerto_arduino || "USB");
+        } else {
+          els.dotHw.className = "dot warn";
+          els.txtHw.textContent = "Simulación";
+        }
+
+        els.tcpX.textContent = Number(data.x ?? 0).toFixed(1);
+        els.tcpY.textContent = Number(data.y ?? 0).toFixed(1);
+        els.tcpZ.textContent = Number(data.z ?? 0).toFixed(1);
+        els.alertaZ.style.display = Number(data.z ?? 0) < 0 ? "block" : "none";
+
+        if (!arrastrando) {
+          els.s1.value = data.s1;
+          els.s2.value = data.s2;
+          els.s3.value = data.s3;
+          actualizarEtiquetasLocal();
+        }
+        renderPosiciones(data.posiciones || []);
+        if (notificar) showToast("Conectado a JARVIS");
+      } catch (e) {
+        marcarDesconectado();
+        if (notificar) showToast("No se pudo conectar a " + baseUrl());
+      }
+    }
+
+    setModo(modo);
+    setInterval(() => sincronizarEstado(false), 600);
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "jarvis-control-movil",
+  "version": "1.0.0",
+  "description": "Control móvil híbrido (Cable USB / Wi-Fi) para Brazo Robótico 3GDL JARVIS",
+  "scripts": {
+    "sync": "cap sync android",
+    "open:android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

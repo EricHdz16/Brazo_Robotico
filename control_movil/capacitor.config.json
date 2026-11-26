@@ -1,0 +1,12 @@
+{
+  "appId": "com.jarvis.brazo3gdl",
+  "appName": "JARVIS 3GDL",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

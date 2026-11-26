@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node / Capacitor
+control_movil/node_modules/
+
+# Android build artifacts
+control_movil/android/.gradle/
+control_movil/android/app/build/
+control_movil/android/build/
+control_movil/android/local.properties
+
+# Archivos comprimidos pesados
+*.rar
+*.zip
