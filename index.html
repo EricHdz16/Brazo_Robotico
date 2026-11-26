@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>JARVIS 3 GDL - Control Móvil</title>
+<style>
+  :root {
+    --bg: #2b2b2b;
+    --panel: #1e1e1e;
+    --border: #555555;
+    --text: #e0e0e0;
+    --blue: #4da6ff;
+    --term: #00ff00;
+    --btn: #0066cc;
+    --play: #28a745;
+    --stop: #dc3545;
+    --home: #ff9900;
+    --save: #17a2b8;
+    --muted: #9aa5b1;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    padding-bottom: 18px;
+  }
+
+  /* Barra superior fija */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: #1a1a1a;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .status-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--stop);
+    flex-shrink: 0;
+  }
+  .dot.ok { background: var(--term); box-shadow: 0 0 8px #00ff0088; }
+  .title-box { display: flex; flex-direction: column; min-width: 0; }
+  .title-box strong { font-size: 14px; color: var(--blue); white-space: nowrap; }
+  .title-box span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .top-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .btn-mini {
+    border: none;
+    border-radius: 5px;
+    color: #fff;
+    font-weight: 700;
+    padding: 8px 11px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .btn-home { background: var(--home); }
+  .btn-stop { background: var(--stop); }
+
+  /* Pestañas */
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 10px 12px 4px;
+  }
+  .tab {
+    background: #383838;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 6px;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .tab.active {
+    background: var(--btn);
+    border-color: var(--blue);
+    color: #fff;
+  }
+
+  .page { display: none; padding: 8px 12px; }
+  .page.active { display: block; }
+
+  .card {
+    background: #252525;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .card-title {
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    margin: 0 0 10px;
+    text-transform: uppercase;
+  }
+
+  /* Sliders de articulaciones */
+  .joint { margin-bottom: 14px; }
+  .joint:last-child { margin-bottom: 2px; }
+  .joint-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .joint-val {
+    font-family: Consolas, monospace;
+    color: var(--term);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 14px;
+  }
+  .joint-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .step-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #3a3a3a;
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .step-btn:active { background: var(--btn); }
+
+  input[type="range"] {
+    flex: 1;
+    height: 34px;
+    accent-color: var(--blue);
+    margin: 0;
+  }
+
+  /* Botones generales */
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .btn {
+    border: none;
+    border-radius: 6px;
+    color: #fff;
+    font-weight: 700;
+    padding: 12px 10px;
+    font-size: 14px;
+    cursor: pointer;
+    width: 100%;
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-save { background: var(--save); }
+  .btn-primary { background: var(--btn); }
+  .btn-play { background: var(--play); font-size: 15px; padding: 14px; }
+  .btn-danger { background: var(--stop); font-size: 15px; padding: 14px; }
+  .btn-gray { background: #555555; }
+
+  .tcp-bar {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: var(--term);
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  .tcp-bar.warn { color: #ff6b6b; border-color: #ff6b6b; }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 2px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .toggle-row input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--play);
+  }
+
+  /* Lista de pasos */
+  .seq-list {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    max-height: 220px;
+    overflow-y: auto;
+    margin-bottom: 10px;
+  }
+  .seq-empty {
+    padding: 18px 10px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    font-family: Consolas, monospace;
+  }
+  .seq-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 10px;
+    border-bottom: 1px solid #303030;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: var(--term);
+  }
+  .seq-item:last-child { border-bottom: none; }
+  .seq-item.active {
+    background: #173a24;
+    border-left: 4px solid var(--term);
+  }
+  .seq-text { flex: 1; cursor: pointer; }
+  .seq-del {
+    background: #444;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 5px 9px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* Controles numéricos */
+  .cfg-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 10px 8px;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .num-input, .text-input {
+    background: var(--panel);
+    color: #fff;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 8px;
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .num-input { width: 88px; text-align: center; }
+  .text-input { width: 100%; margin-bottom: 8px; }
+
+  /* Matriz 4x4 */
+  table.matrix {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--panel);
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: var(--term);
+  }
+  table.matrix td {
+    border: 1px solid var(--border);
+    padding: 8px 4px;
+    text-align: center;
+  }
+
+  .banner-play {
+    display: none;
+    background: #1e4d2b;
+    border: 1px solid var(--play);
+    color: #c8ffd6;
+    border-radius: 5px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  .banner-play.show { display: block; }
+</style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="status-wrap">
+      <span id="dot" class="dot"></span>
+      <div class="title-box">
+        <strong>JARVIS 3 GDL</strong>
+        <span id="statusTxt">Conectando...</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn-mini btn-home" onclick="postCmd('/home')">HOME</button>
+      <button class="btn-mini btn-stop" onclick="postCmd('/stop')">STOP</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="control">Control</button>
+    <button class="tab" data-tab="secuencia">Secuencia</button>
+    <button class="tab" data-tab="matriz">Matriz / Red</button>
+  </div>
+
+  <!-- PESTAÑA 1: CONTROL EN TIEMPO REAL -->
+  <div id="tab-control" class="page active">
+    <div id="bannerPlay1" class="banner-play">Reproduciendo secuencia en vivo...</div>
+    <div id="tcpBar" class="tcp-bar">TCP: X=15.0 | Y=0.0 | Z=286.0 mm</div>
+
+    <div class="card">
+      <div class="card-title">Control en Tiempo Real (Joints)</div>
+
+      <div class="joint">
+        <div class="joint-head">
+          <span>Base (J1)</span>
+          <span id="valJ1" class="joint-val">90°</span>
+        </div>
+        <div class="joint-row">
+          <button class="step-btn" onclick="ajustarEje(1, -5)">-</button>
+          <input id="rngJ1" type="range" min="0" max="180" value="90">
+          <button class="step-btn" onclick="ajustarEje(1, 5)">+</button>
+        </div>
+      </div>
+
+      <div class="joint">
+        <div class="joint-head">
+          <span>Hombro (J2)</span>
+          <span id="valJ2" class="joint-val">90°</span>
+        </div>
+        <div class="joint-row">
+          <button class="step-btn" onclick="ajustarEje(2, -5)">-</button>
+          <input id="rngJ2" type="range" min="0" max="180" value="90">
+          <button class="step-btn" onclick="ajustarEje(2, 5)">+</button>
+        </div>
+      </div>
+
+      <div class="joint">
+        <div class="joint-head">
+          <span>Codo (J3)</span>
+          <span id="valJ3" class="joint-val">90°</span>
+        </div>
+        <div class="joint-row">
+          <button class="step-btn" onclick="ajustarEje(3, -5)">-</button>
+          <input id="rngJ3" type="range" min="0" max="180" value="90">
+          <button class="step-btn" onclick="ajustarEje(3, 5)">+</button>
+        </div>
+      </div>
+
+      <div class="toggle-row" style="margin-top: 8px;">
+        <span>Tiempo Real (Live)</span>
+        <input id="chkLive" type="checkbox" checked>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnGuardarPaso" class="btn btn-save" onclick="postCmd('/guardar_paso')">+ Guardar Paso</button>
+        <button id="btnAgregarHome" class="btn btn-primary" onclick="postCmd('/agregar_home')">+ Paso Home</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PESTAÑA 2: SECUENCIA (TEACH & PLAYBACK) -->
+  <div id="tab-secuencia" class="page">
+    <div id="bannerPlay2" class="banner-play">Reproduciendo secuencia en vivo...</div>
+
+    <div class="card">
+      <div class="card-title">Pasos Grabados (toca un paso para probarlo)</div>
+      <div id="seqList" class="seq-list">
+        <div class="seq-empty">Sin pasos guardados aún.</div>
+      </div>
+
+      <div class="btn-row" style="margin-top: 0;">
+        <button class="btn btn-save" onclick="postCmd('/guardar_paso')">+ Paso Actual</button>
+        <button class="btn btn-gray" onclick="postCmd('/limpiar')">Limpiar Todo</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Parámetros Industriales y Reproducción</div>
+      <div class="cfg-grid">
+        <label for="inpDelay">Delay entre pasos (seg):</label>
+        <input id="inpDelay" class="num-input" type="number" min="0" max="15" step="0.2" value="1.0">
+
+        <label for="rngVel">Velocidad (<span id="lblVel">5 / 10</span>):</label>
+        <input id="rngVel" type="range" min="1" max="10" value="5" style="width: 145px;">
+
+        <label for="inpCiclos">Ciclos a repetir:</label>
+        <input id="inpCiclos" class="num-input" type="number" min="1" max="99" step="1" value="1">
+
+        <label for="chkBucle">Bucle infinito (Loop):</label>
+        <input id="chkBucle" type="checkbox" style="width: 22px; height: 22px; justify-self: end;">
+      </div>
+
+      <div class="btn-row" style="margin-top: 14px;">
+        <button id="btnPlay" class="btn btn-play" onclick="postCmd('/play')">PLAY SECUENCIA</button>
+        <button id="btnStop" class="btn btn-danger" onclick="postCmd('/stop')">STOP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PESTAÑA 3: MATRIZ D-H Y CONEXIÓN -->
+  <div id="tab-matriz" class="page">
+    <div class="card">
+      <div class="card-title">Matriz de Transformación D-H (4x4)</div>
+      <table id="tblMatriz" class="matrix">
+        <tr><td>1.000</td><td>0.000</td><td>0.000</td><td>15.00</td></tr>
+        <tr><td>0.000</td><td>1.000</td><td>0.000</td><td>0.00</td></tr>
+        <tr><td>0.000</td><td>0.000</td><td>1.000</td><td>286.00</td></tr>
+        <tr><td>0.000</td><td>0.000</td><td>0.000</td><td>1.00</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Conexión con la PC</div>
+      <div class="btn-row" style="margin-top: 0; margin-bottom: 10px;">
+        <button class="btn btn-primary" onclick="usarUSB()">Cable USB (Auto)</button>
+        <button class="btn btn-gray" onclick="guardarUrl()">Guardar IP Wi-Fi</button>
+      </div>
+      <input id="inpUrl" class="text-input" type="text" placeholder="http://127.0.0.1:8765">
+      <div id="hwInfo" style="font-size: 12px; color: var(--muted); font-family: Consolas, monospace;">
+        Arduino: Esperando conexión...
+      </div>
+    </div>
+  </div>
+
+<script>
+  const $ = id => document.getElementById(id);
+
+  // URL base: por defecto Cable USB (127.0.0.1:8765) o el origen si se abre en navegador
+  function urlPorDefecto() {
+    if (location.protocol.startsWith('http') && location.port === '8765') {
+      return location.origin;
+    }
+    return localStorage.getItem('jarvis_url') || 'http://127.0.0.1:8765';
+  }
+
+  let baseUrl = urlPorDefecto();
+  $('inpUrl').value = baseUrl;
+
+  let draggingUntil = 0;
+  let configLockUntil = 0;
+  let lastSendTs = 0;
+  let lastSeqKey = '';
+  let reproduciendo = false;
+
+  // Navegación de pestañas
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      $('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  function usarUSB() {
+    baseUrl = 'http://127.0.0.1:8765';
+    $('inpUrl').value = baseUrl;
+    localStorage.setItem('jarvis_url', baseUrl);
+    consultarEstado();
+  }
+
+  function guardarUrl() {
+    let u = $('inpUrl').value.trim().replace(/\/+$/, '');
+    if (!u) u = 'http://127.0.0.1:8765';
+    if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'http://' + u;
+    baseUrl = u;
+    $('inpUrl').value = baseUrl;
+    localStorage.setItem('jarvis_url', baseUrl);
+    consultarEstado();
+  }
+
+  async function postCmd(ruta, body = {}) {
+    try {
+      await fetch(baseUrl + ruta, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    } catch (_) {}
+  }
+
+  function actualizarEtiquetasEjes() {
+    $('valJ1').textContent = $('rngJ1').value + '°';
+    $('valJ2').textContent = $('rngJ2').value + '°';
+    $('valJ3').textContent = $('rngJ3').value + '°';
+  }
+
+  function enviarMover(forzar = false) {
+    if (reproduciendo) return;
+    const ahora = Date.now();
+    if (!forzar && (ahora - lastSendTs < 45)) return;
+    lastSendTs = ahora;
+    postCmd('/mover', {
+      s1: Number($('rngJ1').value),
+      s2: Number($('rngJ2').value),
+      s3: Number($('rngJ3').value)
+    });
+  }
+
+  function ajustarEje(num, delta) {
+    if (reproduciendo) return;
+    const el = $('rngJ' + num);
+    el.value = Math.max(0, Math.min(180, Number(el.value) + delta));
+    draggingUntil = Date.now() + 450;
+    actualizarEtiquetasEjes();
+    enviarMover(true);
+  }
+
+  ['rngJ1', 'rngJ2', 'rngJ3'].forEach(id => {
+    $(id).addEventListener('input', () => {
+      draggingUntil = Date.now() + 450;
+      actualizarEtiquetasEjes();
+      enviarMover(false);
+    });
+    $(id).addEventListener('change', () => {
+      draggingUntil = Date.now() + 450;
+      actualizarEtiquetasEjes();
+      enviarMover(true);
+    });
+  });
+
+  function enviarConfig() {
+    configLockUntil = Date.now() + 700;
+    $('lblVel').textContent = $('rngVel').value + ' / 10';
+    $('inpCiclos').disabled = $('chkBucle').checked;
+    postCmd('/config', {
+      delay: Number($('inpDelay').value),
+      velocidad: Number($('rngVel').value),
+      ciclos: Number($('inpCiclos').value),
+      bucle: $('chkBucle').checked,
+      tiempo_real: $('chkLive').checked
+    });
+  }
+
+  $('inpDelay').addEventListener('change', enviarConfig);
+  $('rngVel').addEventListener('input', () => {
+    configLockUntil = Date.now() + 700;
+    $('lblVel').textContent = $('rngVel').value + ' / 10';
+  });
+  $('rngVel').addEventListener('change', enviarConfig);
+  $('inpCiclos').addEventListener('change', enviarConfig);
+  $('chkBucle').addEventListener('change', enviarConfig);
+  $('chkLive').addEventListener('change', enviarConfig);
+
+  function renderSecuencia(secuencia, pasoIdx, activo) {
+    const key = JSON.stringify(secuencia) + '|' + pasoIdx + '|' + activo;
+    if (key === lastSeqKey) return;
+    lastSeqKey = key;
+
+    const cont = $('seqList');
+    if (!secuencia || secuencia.length === 0) {
+      cont.innerHTML = '<div class="seq-empty">Sin pasos guardados aún.</div>';
+      return;
+    }
+
+    cont.innerHTML = '';
+    secuencia.forEach((p, idx) => {
+      const div = document.createElement('div');
+      div.className = 'seq-item' + (activo && idx === pasoIdx ? ' active' : '');
+
+      const txt = document.createElement('div');
+      txt.className = 'seq-text';
+      const num = String(idx + 1).padStart(2, '0');
+      const esHome = (p.J1 === 90 && p.J2 === 90 && p.J3 === 90) ? ' [HOME]' : '';
+      txt.textContent = `P${num} | J1:${p.J1}°  J2:${p.J2}°  J3:${p.J3}°${esHome}`;
+      txt.onclick = () => { if (!reproduciendo) postCmd('/ir_paso', { index: idx }); };
+
+      const del = document.createElement('button');
+      del.className = 'seq-del';
+      del.textContent = '✕';
+      del.disabled = activo;
+      del.onclick = () => postCmd('/borrar_paso', { index: idx });
+
+      div.appendChild(txt);
+      div.appendChild(del);
+      cont.appendChild(div);
+    });
+  }
+
+  function renderMatriz(m) {
+    if (!Array.isArray(m) || m.length !== 4) return;
+    const rows = $('tblMatriz').rows;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const val = Number(m[r][c] || 0);
+        rows[r].cells[c].textContent = val.toFixed(c === 3 ? 2 : 3);
+      }
+    }
+  }
+
+  async function consultarEstado() {
+    try {
+      const res = await fetch(baseUrl + '/estado', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const d = await res.json();
+
+      reproduciendo = Boolean(d.reproduciendo);
+      $('dot').classList.add('ok');
+      $('statusTxt').textContent = d.arduino_conectado
+        ? `Conectado (${d.puerto_arduino || 'Arduino'})`
+        : 'Conectado (Modo Simulación)';
+
+      $('hwInfo').textContent = d.arduino_conectado
+        ? `Arduino conectado en ${d.puerto_arduino} | Servidor: ${baseUrl}`
+        : `Modo simulación activo | Servidor: ${baseUrl}`;
+
+      if (Date.now() > draggingUntil) {
+        $('rngJ1').value = d.s1;
+        $('rngJ2').value = d.s2;
+        $('rngJ3').value = d.s3;
+        actualizarEtiquetasEjes();
+      }
+
+      if (Date.now() > configLockUntil) {
+        if (typeof d.delay === 'number') $('inpDelay').value = d.delay.toFixed(1);
+        if (typeof d.velocidad === 'number') {
+          $('rngVel').value = d.velocidad;
+          $('lblVel').textContent = `${d.velocidad} / 10`;
+        }
+        if (typeof d.ciclos === 'number') $('inpCiclos').value = d.ciclos;
+        if (typeof d.bucle === 'boolean') {
+          $('chkBucle').checked = d.bucle;
+          $('inpCiclos').disabled = d.bucle;
+        }
+        if (typeof d.tiempo_real === 'boolean') $('chkLive').checked = d.tiempo_real;
+      }
+
+      const zNeg = Number(d.z) < 0;
+      $('tcpBar').className = 'tcp-bar' + (zNeg ? ' warn' : '');
+      $('tcpBar').textContent = `TCP: X=${d.x} | Y=${d.y} | Z=${d.z} mm` + (zNeg ? '  [¡Z < 0!]' : '');
+
+      $('bannerPlay1').classList.toggle('show', reproduciendo);
+      $('bannerPlay2').classList.toggle('show', reproduciendo);
+      $('btnPlay').disabled = reproduciendo;
+      $('btnStop').disabled = !reproduciendo;
+      $('btnGuardarPaso').disabled = reproduciendo;
+      $('btnAgregarHome').disabled = reproduciendo;
+
+      renderSecuencia(d.secuencia, d.paso_idx, reproduciendo);
+      renderMatriz(d.matriz);
+    } catch (_) {
+      $('dot').classList.remove('ok');
+      $('statusTxt').textContent = 'Sin conexión con la PC';
+    }
+  }
+
+  setInterval(consultarEstado, 200);
+  consultarEstado();
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np #numpy
@@ -78,10 +79,21 @@ class VentanaRobot(QMainWindow): #ventana principal
             os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "control_movil", "www", "index.html")
         )
         self.puerto_servidor = 8765
+        self.secuencia = []
+        self.reproduciendo = False
+        self.paso_idx = -1
+        self._stop_evento = threading.Event()
+        self._hilo_seq = None
+        self.cfg_delay = 1.0
+        self.cfg_velocidad = 5
+        self.cfg_ciclos = 1
+        self.cfg_bucle = False
+        self.cfg_tiempo_real = True
         self.estado_3d = {
             "s1": 90, "s2": 90, "s3": 90,
             "theta1": 0.0, "theta2": 0.0, "theta3": 0.0,
             "x": 15.0, "y": 0.0, "z": 286.0,
+            "matriz": [[1.0, 0.0, 0.0, 15.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 286.0], [0.0, 0.0, 0.0, 1.0]],
             "arduino_conectado": False,
             "puerto_arduino": None,
         }
@@ -234,10 +246,15 @@ class VentanaRobot(QMainWindow): #ventana principal
 
         # Calcular cinemática y llenar tabla_matriz
         x, y, z, T03 = self.calcular_cinematica_directa(t1, t2, t3)
+        matriz_limpia = [
+            [0.0 if abs(float(T03[r, c])) < 1e-4 else round(float(T03[r, c]), 4) for c in range(4)]
+            for r in range(4)
+        ]
         self.estado_3d = {
             "s1": s1, "s2": s2, "s3": s3,
             "theta1": round(t1, 1), "theta2": round(t2, 1), "theta3": round(t3, 1),
             "x": round(x, 1), "y": round(y, 1), "z": round(z, 1),
+            "matriz": matriz_limpia,
             "arduino_conectado": self.board is not None,
             "puerto_arduino": getattr(self.board, "name", None) if self.board else None,
         }
@@ -451,6 +468,65 @@ class VentanaRobot(QMainWindow): #ventana principal
         else:
             self.actualizar_interfaz()
 
+    def _iniciar_reproduccion(self):
+        if self.reproduciendo or not self.secuencia:
+            return
+        self.reproduciendo = True
+        self._stop_evento.clear()
+        self.consola.append(f"[SECUENCIA] Iniciando reproducción ({len(self.secuencia)} pasos)...")
+
+        def _worker():
+            try:
+                ciclo = 0
+                while not self._stop_evento.is_set():
+                    ciclo += 1
+                    for idx, paso in enumerate(list(self.secuencia)):
+                        if self._stop_evento.is_set():
+                            break
+                        self.paso_idx = idx
+                        origen = (
+                            int(self.estado_3d["s1"]),
+                            int(self.estado_3d["s2"]),
+                            int(self.estado_3d["s3"]),
+                        )
+                        destino = (int(paso["J1"]), int(paso["J2"]), int(paso["J3"]))
+                        vel = max(1, min(10, int(self.cfg_velocidad)))
+                        # Interpolación suave según velocidad (1 = muy suave, 10 = directo)
+                        pasos_interp = max(1, 22 - vel * 2)
+                        pausa_interp = 0.025
+                        for k in range(1, pasos_interp + 1):
+                            if self._stop_evento.is_set():
+                                break
+                            frac = k / pasos_interp
+                            s1 = round(origen[0] + (destino[0] - origen[0]) * frac)
+                            s2 = round(origen[1] + (destino[1] - origen[1]) * frac)
+                            s3 = round(origen[2] + (destino[2] - origen[2]) * frac)
+                            self.senal_comando_remoto.emit({
+                                "accion": "mover", "s1": s1, "s2": s2, "s3": s3, "enviar": True
+                            })
+                            if self._stop_evento.wait(pausa_interp):
+                                break
+                        if self._stop_evento.is_set():
+                            break
+                        espera = max(0.0, float(self.cfg_delay))
+                        if espera > 0 and self._stop_evento.wait(espera):
+                            break
+                    if not self.cfg_bucle and ciclo >= max(1, int(self.cfg_ciclos)):
+                        break
+            finally:
+                self.reproduciendo = False
+                self.paso_idx = -1
+
+        self._hilo_seq = threading.Thread(target=_worker, daemon=True)
+        self._hilo_seq.start()
+
+    def _detener_reproduccion(self):
+        if self.reproduciendo:
+            self._stop_evento.set()
+            self.reproduciendo = False
+            self.paso_idx = -1
+            self.consola.append("[SECUENCIA] Reproducción detenida (STOP).")
+
     def _procesar_comando_remoto(self, cmd):
         accion = cmd.get("accion")
         if accion == "mover":
@@ -458,13 +534,37 @@ class VentanaRobot(QMainWindow): #ventana principal
                 cmd.get("s1", self.dial_base.value()),
                 cmd.get("s2", self.dial_codo.value()),
                 cmd.get("s3", self.dial_pinza.value()),
-                enviar=cmd.get("enviar", True),
+                enviar=cmd.get("enviar", self.cfg_tiempo_real),
             )
         elif accion == "home":
+            self._detener_reproduccion()
             self.ir_a_home()
+        elif accion == "stop":
+            self._detener_reproduccion()
+        elif accion == "play":
+            self._iniciar_reproduccion()
         elif accion == "guardar":
             self.guardar_posicion()
+        elif accion == "guardar_paso":
+            s1, s2, s3, *_ = self.obtener_angulos_actuales()
+            self.secuencia.append({"J1": s1, "J2": s2, "J3": s3})
+            self.guardar_posicion()
+        elif accion == "agregar_home":
+            self.secuencia.append({"J1": 90, "J2": 90, "J3": 90})
+            self.consola.append(f"[SECUENCIA] Paso HOME agregado (#{len(self.secuencia)}).")
+        elif accion == "ir_paso":
+            idx = cmd.get("index", -1)
+            if 0 <= idx < len(self.secuencia):
+                p = self.secuencia[idx]
+                self._aplicar_servos_remoto(p["J1"], p["J2"], p["J3"], enviar=True)
+        elif accion == "borrar_paso":
+            idx = cmd.get("index", -1)
+            if 0 <= idx < len(self.secuencia):
+                self.secuencia.pop(idx)
+                self.consola.append(f"[SECUENCIA] Paso #{idx + 1} eliminado.")
         elif accion == "limpiar":
+            self._detener_reproduccion()
+            self.secuencia.clear()
             self.limpiar_datos_ui()
         elif accion == "ir_posicion":
             pos_id = cmd.get("id")
@@ -472,6 +572,17 @@ class VentanaRobot(QMainWindow): #ventana principal
                 if p["id"] == pos_id:
                     self._aplicar_servos_remoto(p["S1_D9"], p["S2_D10"], p["S3_D11"], enviar=True)
                     break
+        elif accion == "config":
+            if "delay" in cmd:
+                self.cfg_delay = max(0.0, min(15.0, float(cmd["delay"])))
+            if "velocidad" in cmd:
+                self.cfg_velocidad = max(1, min(10, int(cmd["velocidad"])))
+            if "ciclos" in cmd:
+                self.cfg_ciclos = max(1, min(99, int(cmd["ciclos"])))
+            if "bucle" in cmd:
+                self.cfg_bucle = bool(cmd["bucle"])
+            if "tiempo_real" in cmd:
+                self.cfg_tiempo_real = bool(cmd["tiempo_real"])
 
     def iniciar_servidor_3d(self):
         if self.servidor_3d is not None:
@@ -512,6 +623,14 @@ class VentanaRobot(QMainWindow): #ventana principal
                 if ruta == "/estado":
                     data = dict(ventana.estado_3d)
                     data["posiciones"] = list(ventana.memoria_posiciones)
+                    data["secuencia"] = list(ventana.secuencia)
+                    data["paso_idx"] = ventana.paso_idx
+                    data["reproduciendo"] = ventana.reproduciendo
+                    data["delay"] = ventana.cfg_delay
+                    data["velocidad"] = ventana.cfg_velocidad
+                    data["ciclos"] = ventana.cfg_ciclos
+                    data["bucle"] = ventana.cfg_bucle
+                    data["tiempo_real"] = ventana.cfg_tiempo_real
                     self._enviar_json(200, data)
                 elif ruta == "/posiciones":
                     self._enviar_json(200, {"posiciones": list(ventana.memoria_posiciones)})
@@ -554,7 +673,7 @@ class VentanaRobot(QMainWindow): #ventana principal
                     s1 = float(body.get("s1", ventana.estado_3d["s1"]))
                     s2 = float(body.get("s2", ventana.estado_3d["s2"]))
                     s3 = float(body.get("s3", ventana.estado_3d["s3"]))
-                    enviar = bool(body.get("enviar", True))
+                    enviar = bool(body.get("enviar", ventana.cfg_tiempo_real))
                     ventana.senal_comando_remoto.emit({
                         "accion": "mover", "s1": s1, "s2": s2, "s3": s3, "enviar": enviar
                     })
@@ -562,6 +681,33 @@ class VentanaRobot(QMainWindow): #ventana principal
                 elif ruta == "/home":
                     ventana.senal_comando_remoto.emit({"accion": "home"})
                     self._enviar_json(200, {"ok": True, "s1": 90, "s2": 90, "s3": 90})
+                elif ruta == "/stop":
+                    ventana.senal_comando_remoto.emit({"accion": "stop"})
+                    self._enviar_json(200, {"ok": True})
+                elif ruta == "/play":
+                    ventana.senal_comando_remoto.emit({"accion": "play"})
+                    self._enviar_json(200, {"ok": True})
+                elif ruta == "/guardar_paso":
+                    ventana.senal_comando_remoto.emit({"accion": "guardar_paso"})
+                    self._enviar_json(200, {"ok": True})
+                elif ruta == "/agregar_home":
+                    ventana.senal_comando_remoto.emit({"accion": "agregar_home"})
+                    self._enviar_json(200, {"ok": True})
+                elif ruta == "/ir_paso":
+                    idx = int(body.get("index", -1))
+                    ventana.senal_comando_remoto.emit({"accion": "ir_paso", "index": idx})
+                    self._enviar_json(200, {"ok": True, "index": idx})
+                elif ruta == "/borrar_paso":
+                    idx = int(body.get("index", -1))
+                    ventana.senal_comando_remoto.emit({"accion": "borrar_paso", "index": idx})
+                    self._enviar_json(200, {"ok": True, "index": idx})
+                elif ruta == "/config":
+                    cfg = {"accion": "config"}
+                    for k in ("delay", "velocidad", "ciclos", "bucle", "tiempo_real"):
+                        if k in body:
+                            cfg[k] = body[k]
+                    ventana.senal_comando_remoto.emit(cfg)
+                    self._enviar_json(200, {"ok": True})
                 elif ruta == "/ik":
                     try:
                         x = float(body["x"])
@@ -636,6 +782,7 @@ class VentanaRobot(QMainWindow): #ventana principal
             self.consola.append(f"[ERROR VISOR 3D] No se pudo abrir: {e}")
 
     def closeEvent(self, event):
+        self._stop_evento.set()
         if self.timer_envio.isActive():
             self.timer_envio.stop()
         if self.servidor_3d:
