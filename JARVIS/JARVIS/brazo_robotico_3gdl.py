@@ -1,4 +1,3 @@
-#librerias
 import os
 import sys
 import csv
@@ -8,38 +7,27 @@ import shutil
 import socket
 import subprocess
 import threading
-import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import numpy as np #numpy
-
-
-#-------------------------|INTENTO DE VARIABLES|-------------------
+import numpy as np
 
 # Soporte automático para PyQt5 o PyQt6
 try:
     from PyQt5 import uic
     from PyQt5.QtWidgets import (
         QApplication, QMainWindow, QTableWidgetItem,
-        QHeaderView, QInputDialog, QMessageBox, QPushButton
+        QHeaderView, QMessageBox, QFileDialog
     )
     from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 except ImportError:
     from PyQt6 import uic
     from PyQt6.QtWidgets import (
         QApplication, QMainWindow, QTableWidgetItem,
-        QHeaderView, QInputDialog, QMessageBox, QPushButton
+        QHeaderView, QMessageBox, QFileDialog
     )
     from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 
-# para pandas (sin pandas so usar el modulo csv nativo)
-try:
-    import pandas as pd  #pd = pandas
-    PANDAS_OK = True
-except ImportError:
-    PANDAS_OK = False
-
-# Soporte para Arduino con pyFirmata2 (sin conexion so simula pues) en lo que le metemos el firmata maxxxx ya ven chngao
+# Soporte para Arduino con pyFirmata2 (si no está instalado, corre en simulación)
 try:
     from pyfirmata2 import Arduino
     FIRMATA_OK = True
@@ -47,169 +35,190 @@ except ImportError:
     FIRMATA_OK = False
 
 
-
-
-#-----------------------------------|GUI|---------------------------------------------------
-class VentanaRobot(QMainWindow): #ventana principal
+class VentanaRobot(QMainWindow):
     senal_comando_remoto = pyqtSignal(dict)
 
     def __init__(self):
         super().__init__()
 
-        # GUI del Qt Designer
-        ruta_ui = os.path.join(os.path.dirname(os.path.abspath(__file__)), "base.ui")
+        # Cargar interfaz diseñada en Qt Designer
+        carpeta_actual = os.path.dirname(os.path.abspath(__file__))
+        ruta_ui = os.path.join(carpeta_actual, "base.ui")
         uic.loadUi(ruta_ui, self)
 
-        # parametros que nos dio el profe en el pdf
-        self.d_base = 40.0          # altura de la base -> d = 40 mm
-        self.d1 = 36.0 + self.d_base  # d1 = 36 + d = 76 mm
-        self.a1 = 15.0              # cintura -> a1 = 15 mm
-        self.a2 = 120.0             # brazo -> a2 = 120 mm
-        self.a3 = 90.0              #  antebrazo -> a3 = 90 mm
+        # Parámetros geométricos D-H del brazo (mm)
+        self.d_base = 40.0
+        self.d1 = 36.0 + self.d_base  # 76 mm
+        self.a1 = 15.0
+        self.a2 = 120.0
+        self.a3 = 90.0
 
-        # variables de Arduino (pines PWM D9, D10, D11) y memoria
+        # Variables de Arduino (pines PWM D9, D10, D11)
         self.board = None
-        self.s1_pin = None # D9  - Base
-        self.s2_pin = None  # D10 - Hombro
-        self.s3_pin = None  # D11 - Codo
-        self.memoria_posiciones = []  #para posiciones que se deseen hacer la guardacion
-        self.archivo_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "posiciones_guardadas.csv")
-        self.ruta_visor_3d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "visor_3d.html")
-        self.ruta_control_movil = os.path.abspath(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "control_movil", "www", "index.html")
-        )
+        self.s1_pin = None  # D9  - Base (J1)
+        self.s2_pin = None  # D10 - Hombro (J2)
+        self.s3_pin = None  # D11 - Codo (J3)
+
+        # Variables del Visor 3D y Servidor para APK (puerto 8765)
+        self.ruta_visor_3d = os.path.join(carpeta_actual, "visor_3d.html")
+        self.ruta_control_movil = self._buscar_control_movil(carpeta_actual)
         self.puerto_servidor = 8765
-        self.secuencia = []
-        self.reproduciendo = False
-        self.paso_idx = -1
-        self._stop_evento = threading.Event()
-        self._hilo_seq = None
-        self.cfg_delay = 1.0
-        self.cfg_velocidad = 5
-        self.cfg_ciclos = 1
-        self.cfg_bucle = False
-        self.cfg_tiempo_real = True
-        self.estado_3d = {
-            "s1": 90, "s2": 90, "s3": 90,
-            "theta1": 0.0, "theta2": 0.0, "theta3": 0.0,
-            "x": 15.0, "y": 0.0, "z": 286.0,
-            "matriz": [[1.0, 0.0, 0.0, 15.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 286.0], [0.0, 0.0, 0.0, 1.0]],
-            "arduino_conectado": False,
-            "puerto_arduino": None,
-        }
         self.servidor_3d = None
         self.url_visor_3d = None
+
+        # Estado de posición actual y lista de secuencia (Teach & Playback)
+        self.pos_actual_hw = [90.0, 90.0, 90.0]
+        self.secuencia = []
+        self.reproduciendo = False
+        self.paso_idx = 0
+        self.ciclo_actual = 1
+        self.inicio_paso = [90.0, 90.0, 90.0]
+        self.objetivo_paso = [90.0, 90.0, 90.0]
+        self.dist_max_paso = 0.0
+        self.progreso_paso = 0.0
+        self.ultima_matriz = [[1, 0, 0, 15.0], [0, 1, 0, 0.0], [0, 0, 1, 286.0], [0, 0, 0, 1.0]]
+        self.ultimo_tcp = (15.0, 0.0, 286.0)
+        self.estado_remoto = {}
+
+        # Compatibilidad de enums entre PyQt5 y PyQt6
+        self.align_center = getattr(Qt, "AlignmentFlag", Qt).AlignCenter
+        stretch_mode = getattr(QHeaderView, "ResizeMode", QHeaderView).Stretch
+
+        # Configurar tabla 4x4 de matriz D-H
+        self.tabla_matriz.setRowCount(4)
+        self.tabla_matriz.setColumnCount(4)
+        self.tabla_matriz.horizontalHeader().setSectionResizeMode(stretch_mode)
+        self.tabla_matriz.verticalHeader().setSectionResizeMode(stretch_mode)
+
+        # Señal segura entre hilo HTTP (APK) y ventana Qt
         self.senal_comando_remoto.connect(self._procesar_comando_remoto)
 
-        # ajustar etiquetas del base.ui para los 3 GDL (Base, Hombro, Codo)
-        self.lbl_base.setGeometry(20, 120, 110, 20)
-        self.lbl_codo.setGeometry(140, 120, 110, 20)
-        self.lbl_pinza.setGeometry(260, 120, 110, 20)
+        # Timers (evitan congelar la ventana y no saturan el puerto USB)
+        self.timer_vivo = QTimer(self)
+        self.timer_vivo.setSingleShot(True)
+        self.timer_vivo.timeout.connect(self.enviar_actual_arduino)
 
-        # boton para abrir el modelo 3D en vivo (sin modificar base.ui)
-        self.btn_visor_3d = QPushButton("Ver Modelo 3D", self.box_memoria)
-        self.btn_visor_3d.setObjectName("btn_visor_3d")
-        self.btn_visor_3d.setGeometry(20, 110, 290, 30)
-        self.btn_visor_3d.setStyleSheet(
-            "QPushButton { background-color: #6f42c1; color: white; border-radius: 4px; padding: 6px; font-weight: bold; }"
-            "QPushButton:hover { background-color: #8356d8; }"
-        )
-        self.consola.setGeometry(20, 150, 290, 280)
+        self.timer_play = QTimer(self)
+        self.timer_play.setInterval(20)  # 50 Hz para movimiento fluido
+        self.timer_play.timeout.connect(self.tick_reproduccion)
+
+        self.timer_espera = QTimer(self)
+        self.timer_espera.setSingleShot(True)
+        self.timer_espera.timeout.connect(self.avanzar_siguiente_paso)
+
+        # Conectar Dials y SpinBoxes sincronizados
+        self.dial_base.valueChanged.connect(lambda v: self.sincronizar_eje(self.spin_base, v))
+        self.spin_base.valueChanged.connect(lambda v: self.sincronizar_eje(self.dial_base, v))
+
+        self.dial_hombro.valueChanged.connect(lambda v: self.sincronizar_eje(self.spin_hombro, v))
+        self.spin_hombro.valueChanged.connect(lambda v: self.sincronizar_eje(self.dial_hombro, v))
+
+        self.dial_codo.valueChanged.connect(lambda v: self.sincronizar_eje(self.spin_codo, v))
+        self.spin_codo.valueChanged.connect(lambda v: self.sincronizar_eje(self.dial_codo, v))
+
+        # Conectar controles de modo en vivo, 3D y secuencia
+        self.chk_tiempo_real.toggled.connect(self.al_cambiar_tiempo_real)
+        self.btn_guardar_paso.clicked.connect(self.guardar_paso_actual)
+        self.btn_home.clicked.connect(self.ir_a_home)
         self.btn_visor_3d.clicked.connect(self.abrir_visor_3d)
 
-        # tabla_matriz a 4x4 para mostrar rotación (3x3) + posicion (X, Y, Z)
-        self.tabla_matriz.setRowCount(4) #fila
-        self.tabla_matriz.setColumnCount(4) #columna
-        self.tabla_matriz.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tabla_matriz.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.btn_borrar_paso.clicked.connect(self.borrar_paso_seleccionado)
+        self.btn_limpiar_lista.clicked.connect(self.limpiar_secuencia)
+        self.btn_agregar_home.clicked.connect(self.agregar_paso_home)
+        self.lista_pasos.itemDoubleClicked.connect(self.ir_a_paso_doble_clic)
 
-        self.btn_calc_matriz.setText("cinematica inversa (con x, y, z)")
+        self.spin_delay.valueChanged.connect(lambda _: self.actualizar_estado_remoto())
+        self.slider_velocidad.valueChanged.connect(self._al_cambiar_velocidad)
+        self.spin_ciclos.valueChanged.connect(lambda _: self.actualizar_estado_remoto())
+        self.chk_bucle.toggled.connect(self._al_cambiar_bucle)
 
-        # temporizador de 5 segundos para enviar los 3 servos simultaneamente al mover los dials
-        self.timer_envio = QTimer(self)
-        self.timer_envio.setSingleShot(True)
-        self.timer_envio.setInterval(1000)  # 5000 ms = 5 segundos
-        self.timer_envio.timeout.connect(self.enviar_posicion_robot)
+        self.btn_play.clicked.connect(self.iniciar_secuencia)
+        self.btn_stop.clicked.connect(lambda: self.detener_secuencia(manual=True))
+        self.btn_guardar_csv.clicked.connect(self.guardar_rutina_csv)
+        self.btn_cargar_csv.clicked.connect(self.cargar_rutina_csv)
 
-        # dials y botones del .dewey a las funciones
-        self.dial_base.valueChanged.connect(self.al_mover_dial)
-        self.dial_codo.valueChanged.connect(self.al_mover_dial)  #all values of matrix
-        self.dial_pinza.valueChanged.connect(self.al_mover_dial)
+        self.btn_stop.setEnabled(False)
 
-        self.btn_ejecutar.clicked.connect(self.enviar_posicion_robot) #mandarlo positions to robot
-        self.btn_home.clicked.connect(self.ir_a_home) #posicion predefinida
-        self.btn_guardar_pos.clicked.connect(self.guardar_posicion) #guardar posicion
-        self.btn_ver_pos.clicked.connect(self.ver_guardadas) #ver posiciones guardadas
-        self.btn_limpiar_datos.clicked.connect(self.limpiar_datos_ui) #limpiar datos de la interfaz (no se mueve, solo se limpia)
-        self.btn_calc_matriz.clicked.connect(self.forzar_posicion_ik) #aun no disponible
-
-        # posicion predefinida - tipo calibracion, un home, un inicio, el principio del fin° (90°, 90°, 90°)
-        self.consola.append("===| SISTEMA DEL BRAZO ROBOTICO 3 GDL JARVIS 20/10 GOAT ALTARESOLUCION ULTRAMAMADISIMO INICIADO |===")
-        self.consola.append(f"Parámetros D-H: d1={self.d1}mm, a1={self.a1}mm, a2={self.a2}mm, a3={self.a3}mm")
+        # Arranque inicial
+        self.consola.append("=== BRAZO ROBÓTICO 3 GDL - JOINTS, PLAYBACK, 3D Y APK ===")
+        self.consola.append(f"D-H: d1={self.d1}mm, a1={self.a1}mm, a2={self.a2}mm, a3={self.a3}mm")
         self.conectar_arduino_auto()
-        self.ir_a_home() #empezando desde el principio xd
+        self.ir_a_home()
         self.iniciar_servidor_3d()
         self.intentar_adb_reverse()
 
+    def _buscar_control_movil(self, carpeta_actual):
+        candidatos = [
+            os.path.join(carpeta_actual, "index.html"),
+            os.path.join(carpeta_actual, "control_movil", "www", "index.html"),
+            os.path.abspath(os.path.join(carpeta_actual, "..", "control_movil", "www", "index.html")),
+            os.path.abspath(os.path.join(carpeta_actual, "..", "..", "control_movil", "www", "index.html")),
+        ]
+        for ruta in candidatos:
+            if os.path.exists(ruta):
+                return ruta
+        return candidatos[-1]
 
+    def _al_cambiar_velocidad(self, v):
+        self.lbl_vel_val.setText(f"{v} / 10")
+        self.actualizar_estado_remoto()
 
+    def _al_cambiar_bucle(self, activo):
+        self.spin_ciclos.setEnabled(not activo)
+        self.actualizar_estado_remoto()
 
-
-
-
-    # ==================== CONEXION ARDUINO (pyFirmata2) ====================
-    def conectar_arduino_auto(self): #funcion pa conectar el arduino
-        if not FIRMATA_OK: #sino esta conectado
-            self.consola.append("[SIMULACION] pyFirmata2 no instalado, se correra en modo virtual.") #en lo que llega el max
+    # ==================== CONEXIÓN ARDUINO ====================
+    def conectar_arduino_auto(self):
+        if not FIRMATA_OK:
+            self.consola.append("[SIMULACIÓN] pyFirmata2 no instalado. Trabajando en modo virtual.")
             return
         try:
-            self.board = Arduino(Arduino.AUTODETECT) #simulacion
-            self.s1_pin = self.board.get_pin('d:9:s')
-            self.s2_pin = self.board.get_pin('d:10:s')
-            self.s3_pin = self.board.get_pin('d:11:s')
-            self.consola.append(f"[OK] Arduino conectado en {self.board.name} (Pines D9, D10, D11).")
+            self.board = Arduino(Arduino.AUTODETECT)
+            self.s1_pin = self.board.get_pin("d:9:s")
+            self.s2_pin = self.board.get_pin("d:10:s")
+            self.s3_pin = self.board.get_pin("d:11:s")
+            self.consola.append(f"[OK] Arduino conectado en {self.board.name} (D9, D10, D11).")
         except Exception:
             self.board = None
-            self.consola.append("[MODO SIMULACION] Arduino no detectado por USB. Puedes probar la interfaz.")
+            self.consola.append("[SIMULACIÓN] Arduino no detectado por USB. Modo virtual activo.")
 
+    def escribir_servos(self, s1, s2, s3):
+        a1 = int(round(max(0.0, min(180.0, s1))))
+        a2 = int(round(max(0.0, min(180.0, s2))))
+        a3 = int(round(max(0.0, min(180.0, s3))))
+        self.pos_actual_hw = [float(a1), float(a2), float(a3)]
 
+        if self.board and self.s1_pin and self.s2_pin and self.s3_pin:
+            try:
+                self.s1_pin.write(a1)
+                self.s2_pin.write(a2)
+                self.s3_pin.write(a3)
+            except Exception as e:
+                self.consola.append(f"[ERROR USB] Se perdió conexión: {e}")
+                self.board = None
 
-
-
-
-    # ==================== MATEMATICAS (solucion.pdf del profe nehemias ahhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh) ====================
-    #en 90| del servomotor, osea el fisico, el angulo D-H teta es 0° (brazo vertical)
-    def servo_a_theta(self, angulo_servo): 
+    # ==================== CINEMÁTICA DIRECTA (D-H) ====================
+    def servo_a_theta(self, angulo_servo):
         return float(angulo_servo) - 90.0
 
-
-    #de la teta al servo:
-    def theta_a_servo(self, theta_deg):
-        return int(round(max(0.0, min(180.0, theta_deg + 90.0))))
-
-
-    #panel con la matriz (aun falta por acabar... :C)
     def matriz_dh(self, th_deg, d, a, al_deg):
         th = math.radians(th_deg)
         al = math.radians(al_deg)
         ct, st = math.cos(th), math.sin(th)
         ca, sa = math.cos(al), math.sin(al)
-        return np.array([ #matriz
+        return np.array([
             [ct, -st * ca,  st * sa, a * ct],
             [st,  ct * ca, -ct * sa, a * st],
             [0.0,      sa,       ca,      d],
             [0.0,     0.0,      0.0,    1.0]
         ], dtype=float)
 
-
-    #Funcion de la cinematica directa
     def calcular_cinematica_directa(self, t1_deg, t2_deg, t3_deg):
-        #formulas del profe
-        t1 = math.radians(t1_deg) #almaceno las variables originales de los grados de cada servo
+        t1 = math.radians(t1_deg)
         t2 = math.radians(t2_deg)
         t3 = math.radians(t3_deg)
 
-        s1, c1 = math.sin(t1), math.cos(t1) #pasarlas al seno y coseno
+        s1, c1 = math.sin(t1), math.cos(t1)
         s2, c2 = math.sin(t2), math.cos(t2)
         s3, c3 = math.sin(t3), math.cos(t3)
 
@@ -218,7 +227,6 @@ class VentanaRobot(QMainWindow): #ventana principal
         y = s1 * r_brazo + 15.0 * s1
         z = (90.0 * c2 * c3) - (90.0 * s2 * s3) + (120.0 * c2) + self.d1
 
-        # Matriz de transformación total T0^3 = A1 * A2 * A3
         A1 = self.matriz_dh(t1_deg, self.d1, self.a1, -90.0)
         A2 = self.matriz_dh(t2_deg - 90.0, 0.0, self.a2, 0.0)
         A3 = self.matriz_dh(t3_deg, 0.0, self.a3, 0.0)
@@ -226,184 +234,358 @@ class VentanaRobot(QMainWindow): #ventana principal
 
         return x, y, z, T03
 
-    # ==================== FUNCIONES DE LA INTERFAZ (base.ui) ====================
-    def obtener_angulos_actuales(self):
+    # ==================== ESTADO COMPARTIDO (3D + APK) ====================
+    def actualizar_estado_remoto(self):
         s1 = self.dial_base.value()
-        s2 = self.dial_codo.value()
-        s3 = self.dial_pinza.value()
+        s2 = self.dial_hombro.value()
+        s3 = self.dial_codo.value()
         t1 = self.servo_a_theta(s1)
         t2 = self.servo_a_theta(s2)
         t3 = self.servo_a_theta(s3)
-        return s1, s2, s3, t1, t2, t3
+        x, y, z = self.ultimo_tcp
 
-    def actualizar_interfaz(self):
-        s1, s2, s3, t1, t2, t3 = self.obtener_angulos_actuales()
-
-        # Actualizar los 3 textos debajo de los dials
-        self.lbl_base.setText(f"Base: {s1}° (θ1:{t1:+.0f}°)")
-        self.lbl_codo.setText(f"Hombro: {s2}° (θ2:{t2:+.0f}°)")
-        self.lbl_pinza.setText(f"Codo: {s3}° (θ3:{t3:+.0f}°)")
-
-        # Calcular cinemática y llenar tabla_matriz
-        x, y, z, T03 = self.calcular_cinematica_directa(t1, t2, t3)
-        matriz_limpia = [
-            [0.0 if abs(float(T03[r, c])) < 1e-4 else round(float(T03[r, c]), 4) for c in range(4)]
-            for r in range(4)
-        ]
-        self.estado_3d = {
-            "s1": s1, "s2": s2, "s3": s3,
-            "theta1": round(t1, 1), "theta2": round(t2, 1), "theta3": round(t3, 1),
-            "x": round(x, 1), "y": round(y, 1), "z": round(z, 1),
-            "matriz": matriz_limpia,
+        self.estado_remoto = {
+            "s1": s1,
+            "s2": s2,
+            "s3": s3,
+            "theta1": round(t1, 1),
+            "theta2": round(t2, 1),
+            "theta3": round(t3, 1),
+            "x": round(x, 1),
+            "y": round(y, 1),
+            "z": round(z, 1),
+            "matriz": self.ultima_matriz,
             "arduino_conectado": self.board is not None,
             "puerto_arduino": getattr(self.board, "name", None) if self.board else None,
+            "secuencia": [dict(p) for p in self.secuencia],
+            "reproduciendo": self.reproduciendo,
+            "paso_idx": self.paso_idx,
+            "ciclo_actual": self.ciclo_actual,
+            "delay": round(self.spin_delay.value(), 1),
+            "velocidad": self.slider_velocidad.value(),
+            "ciclos": self.spin_ciclos.value(),
+            "bucle": self.chk_bucle.isChecked(),
+            "tiempo_real": self.chk_tiempo_real.isChecked(),
         }
 
+    # ==================== CONTROL MANUAL EN TIEMPO REAL ====================
+    def sincronizar_eje(self, widget_pareja, valor):
+        widget_pareja.blockSignals(True)
+        widget_pareja.setValue(valor)
+        widget_pareja.blockSignals(False)
+
+        self.actualizar_interfaz()
+
+        if self.chk_tiempo_real.isChecked() and not self.reproduciendo:
+            if not self.timer_vivo.isActive():
+                self.timer_vivo.start(30)
+
+    def al_cambiar_tiempo_real(self, activo):
+        if activo and not self.reproduciendo:
+            self.consola.append("[LIVE] Control en tiempo real ACTIVADO.")
+            self.enviar_actual_arduino()
+        elif not activo:
+            self.consola.append("[LIVE] Control en tiempo real PAUSADO.")
+        self.actualizar_estado_remoto()
+
+    def actualizar_controles_ui(self, s1, s2, s3):
+        widgets = [
+            (self.dial_base, s1), (self.spin_base, s1),
+            (self.dial_hombro, s2), (self.spin_hombro, s2),
+            (self.dial_codo, s3), (self.spin_codo, s3),
+        ]
+        for w, val in widgets:
+            w.blockSignals(True)
+            w.setValue(int(round(val)))
+            w.blockSignals(False)
+        self.actualizar_interfaz()
+
+    def actualizar_interfaz(self):
+        s1 = self.dial_base.value()
+        s2 = self.dial_hombro.value()
+        s3 = self.dial_codo.value()
+
+        t1 = self.servo_a_theta(s1)
+        t2 = self.servo_a_theta(s2)
+        t3 = self.servo_a_theta(s3)
+
+        self.lbl_base.setText(f"Base (J1): {s1}°")
+        self.lbl_hombro.setText(f"Hombro (J2): {s2}°")
+        self.lbl_codo.setText(f"Codo (J3): {s3}°")
+
+        x, y, z, T03 = self.calcular_cinematica_directa(t1, t2, t3)
+        self.ultimo_tcp = (x, y, z)
+        aviso = "  [¡Z < 0!]" if z < 0 else ""
+        self.lbl_tcp.setText(f"TCP: X = {x:.1f} mm | Y = {y:.1f} mm | Z = {z:.1f} mm{aviso}")
+
+        matriz_limpia = []
         for r in range(4):
+            fila_m = []
             for c in range(4):
-                val = T03[r, c]
+                val = float(T03[r, c])
                 if abs(val) < 1e-4:
                     val = 0.0
+                fila_m.append(round(val, 2 if c == 3 else 3))
                 texto = f"{val:.2f}" if c == 3 else f"{val:.3f}"
                 item = QTableWidgetItem(texto)
-                item.setTextAlignment(Qt.AlignCenter)
+                item.setTextAlignment(self.align_center)
                 self.tabla_matriz.setItem(r, c, item)
+            matriz_limpia.append(fila_m)
 
-        return s1, s2, s3, t1, t2, t3, x, y, z
+        self.ultima_matriz = matriz_limpia
+        self.actualizar_estado_remoto()
+        return s1, s2, s3, x, y, z
 
-    def al_mover_dial(self):
-        self.actualizar_interfaz()
-        # reinicia el retraso de 5s para mover los 3 servos simultaneamente sin presionar ejecutar
-        self.timer_envio.start()
-
-    def enviar_posicion_robot(self):
-        if self.timer_envio.isActive():
-            self.timer_envio.stop()
-
-        s1, s2, s3, t1, t2, t3, x, y, z = self.actualizar_interfaz()
-
-        if self.board is None and FIRMATA_OK:
-            self.conectar_arduino_auto()
-
-        if self.board and self.s1_pin and self.s2_pin and self.s3_pin:
-            try:
-                self.s1_pin.write(s1)
-                self.s2_pin.write(s2)
-                self.s3_pin.write(s3)
-                estado_hw = "[ARDUINO PWM ENVIADO]"
-            except Exception as e:
-                estado_hw = f"[ERROR USB: {e}]"
-                self.board = None
-        else:
-            estado_hw = "[SIMULACIÓN]"
-
-        self.consola.append(
-            f"{estado_hw} Servos(D9={s1}°, D10={s2}°, D11={s3}°) | "
-            f"D-H(θ1={t1:+.0f}°, θ2={t2:+.0f}°, θ3={t3:+.0f}°) -> "
-            f"TCP: X={x:.1f}, Y={y:.1f}, Z={z:.1f} mm"
-        )
-        if z < 0:
-            self.consola.append("⚠ ALERTA: Coordenada Z < 0 mm (Choque con la mesa).")
+    def enviar_actual_arduino(self):
+        s1 = self.dial_base.value()
+        s2 = self.dial_hombro.value()
+        s3 = self.dial_codo.value()
+        self.escribir_servos(s1, s2, s3)
 
     def ir_a_home(self):
-        self.dial_base.blockSignals(True)
-        self.dial_codo.blockSignals(True)
-        self.dial_pinza.blockSignals(True)
+        if self.reproduciendo:
+            self.detener_secuencia(manual=True)
+        self.actualizar_controles_ui(90, 90, 90)
+        self.escribir_servos(90, 90, 90)
+        self.consola.append(">> HOME: Servos en (90°, 90°, 90°).")
 
-        self.dial_base.setValue(90)
-        self.dial_codo.setValue(90)
-        self.dial_pinza.setValue(90)
+    # ==================== SECUENCIA (TEACH / GRABAR PASOS) ====================
+    def refrescar_lista_pasos(self):
+        self.lista_pasos.clear()
+        for i, p in enumerate(self.secuencia, start=1):
+            etiqueta = f"Paso {i:02d} | Base:{p['J1']:3d}°  Hombro:{p['J2']:3d}°  Codo:{p['J3']:3d}°"
+            if p["J1"] == 90 and p["J2"] == 90 and p["J3"] == 90:
+                etiqueta += "  [HOME]"
+            self.lista_pasos.addItem(etiqueta)
+        self.actualizar_estado_remoto()
 
-        self.dial_base.blockSignals(False)
-        self.dial_codo.blockSignals(False)
-        self.dial_pinza.blockSignals(False)
+    def guardar_paso_actual(self):
+        s1 = self.dial_base.value()
+        s2 = self.dial_hombro.value()
+        s3 = self.dial_codo.value()
+        self.secuencia.append({"J1": s1, "J2": s2, "J3": s3})
+        self.refrescar_lista_pasos()
+        self.lista_pasos.setCurrentRow(len(self.secuencia) - 1)
+        self.consola.append(f"[+ PASO {len(self.secuencia):02d}] Grabado: J1={s1}°, J2={s2}°, J3={s3}°")
 
-        self.consola.append(">> Moviendo a HOME (Servos a 90° | Brazo vertical θ=0°)...")
-        self.enviar_posicion_robot()
+    def agregar_paso_home(self):
+        self.secuencia.append({"J1": 90, "J2": 90, "J3": 90})
+        self.refrescar_lista_pasos()
+        self.lista_pasos.setCurrentRow(len(self.secuencia) - 1)
+        self.consola.append(f"[+ PASO {len(self.secuencia):02d}] Grabado: HOME (90°, 90°, 90°)")
 
-    def guardar_posicion(self):
-        s1, s2, s3, t1, t2, t3, x, y, z = self.actualizar_interfaz()
-        reg = {
-            "id": len(self.memoria_posiciones) + 1,
-            "S1_D9": s1, "S2_D10": s2, "S3_D11": s3,
-            "theta1": round(t1, 1), "theta2": round(t2, 1), "theta3": round(t3, 1),
-            "X_mm": round(x, 1), "Y_mm": round(y, 1), "Z_mm": round(z, 1)
-        }
-        self.memoria_posiciones.append(reg)
+    def borrar_paso_por_indice(self, fila):
+        if self.reproduciendo:
+            return
+        if fila < 0 or fila >= len(self.secuencia):
+            self.consola.append("[AVISO] Selecciona un paso válido para borrarlo.")
+            return
+        self.secuencia.pop(fila)
+        self.refrescar_lista_pasos()
+        self.consola.append(f"[BORRADO] Se eliminó el paso {fila + 1:02d}.")
 
-        # Guardar en CSV (usa pandas si está disponible, o csv nativo)
-        if PANDAS_OK:
-            pd.DataFrame(self.memoria_posiciones).to_csv(self.archivo_csv, index=False)
-        else:
-            with open(self.archivo_csv, "w", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, fieldnames=reg.keys())
-                writer.writeheader()
-                writer.writerows(self.memoria_posiciones)
+    def borrar_paso_seleccionado(self):
+        self.borrar_paso_por_indice(self.lista_pasos.currentRow())
+
+    def limpiar_secuencia(self):
+        if self.reproduciendo:
+            self.detener_secuencia(manual=True)
+        self.secuencia.clear()
+        self.refrescar_lista_pasos()
+        self.consola.append("[LIMPIO] Lista de secuencia vaciada.")
+
+    def ir_a_paso_indice(self, fila):
+        if self.reproduciendo:
+            return
+        if 0 <= fila < len(self.secuencia):
+            p = self.secuencia[fila]
+            self.lista_pasos.setCurrentRow(fila)
+            self.actualizar_controles_ui(p["J1"], p["J2"], p["J3"])
+            self.escribir_servos(p["J1"], p["J2"], p["J3"])
+            self.consola.append(f">> Vista previa Paso {fila + 1:02d}: ({p['J1']}°, {p['J2']}°, {p['J3']}°)")
+
+    def ir_a_paso_doble_clic(self):
+        self.ir_a_paso_indice(self.lista_pasos.currentRow())
+
+    # ==================== REPRODUCCIÓN (PLAYBACK SUAVE + DELAY) ====================
+    def bloquear_edicion_manual(self, bloquear):
+        for w in [
+            self.dial_base, self.spin_base,
+            self.dial_hombro, self.spin_hombro,
+            self.dial_codo, self.spin_codo,
+            self.btn_guardar_paso, self.btn_borrar_paso,
+            self.btn_limpiar_lista, self.btn_agregar_home,
+            self.btn_guardar_csv, self.btn_cargar_csv
+        ]:
+            w.setEnabled(not bloquear)
+        self.btn_play.setEnabled(not bloquear)
+        self.btn_stop.setEnabled(bloquear)
+
+    def iniciar_secuencia(self):
+        if not self.secuencia:
+            self.consola.append("[AVISO] No hay pasos guardados. Graba al menos 1 paso primero.")
+            return
+        if self.reproduciendo:
+            return
+
+        self.reproduciendo = True
+        self.paso_idx = 0
+        self.ciclo_actual = 1
+        self.bloquear_edicion_manual(True)
+
+        modo = "BUCLE INFINITO" if self.chk_bucle.isChecked() else f"{self.spin_ciclos.value()} ciclo(s)"
+        self.consola.append(f"=== PLAY INICIADO ({len(self.secuencia)} pasos | {modo}) ===")
+        self.preparar_paso_actual()
+
+    def preparar_paso_actual(self):
+        if not self.reproduciendo:
+            return
+
+        p = self.secuencia[self.paso_idx]
+        self.lista_pasos.setCurrentRow(self.paso_idx)
+
+        self.inicio_paso = list(self.pos_actual_hw)
+        self.objetivo_paso = [float(p["J1"]), float(p["J2"]), float(p["J3"])]
+        self.dist_max_paso = max(
+            abs(self.objetivo_paso[i] - self.inicio_paso[i]) for i in range(3)
+        )
+        self.progreso_paso = 0.0
 
         self.consola.append(
-            f"[GUARDADO #{reg['id']}] S({s1}°, {s2}°, {s3}°) -> TCP({x:.1f}, {y:.1f}, {z:.1f}) mm"
+            f"-> Ciclo {self.ciclo_actual} | Paso {self.paso_idx + 1:02d}/{len(self.secuencia):02d}: "
+            f"({p['J1']}°, {p['J2']}°, {p['J3']}°)"
         )
+        self.actualizar_estado_remoto()
+        self.timer_play.start()
 
-    def ver_guardadas(self):
-        if not self.memoria_posiciones:
-            self.consola.append("[MEMORIA VACÍA] Aún no has guardado posiciones.")
+    def tick_reproduccion(self):
+        if not self.reproduciendo:
+            self.timer_play.stop()
             return
-        self.consola.append("--- POSICIONES GUARDADAS EN MEMORIA / CSV ---")
-        for p in self.memoria_posiciones:
-            self.consola.append(
-                f"#{p['id']}: D9={p['S1_D9']}°, D10={p['S2_D10']}°, D11={p['S3_D11']}° | "
-                f"X={p['X_mm']}mm, Y={p['Y_mm']}mm, Z={p['Z_mm']}mm"
-            )
 
-    def limpiar_datos_ui(self):
-        self.memoria_posiciones.clear()
-        self.consola.clear()
-        self.consola.append("=== CONSOLA Y MEMORIA REINICIADAS ===")
+        if self.dist_max_paso <= 0.1:
+            self.progreso_paso = 1.0
+        else:
+            vel = self.slider_velocidad.value()  # 1 (muy suave) a 10 (rápido)
+            grados_por_tick = vel * 0.5          # 25°/s hasta 250°/s
+            self.progreso_paso += grados_por_tick / self.dist_max_paso
+            if self.progreso_paso >= 1.0:
+                self.progreso_paso = 1.0
 
-    def forzar_posicion_ik(self):
-        """Cinemática Inversa para calcular los ángulos desde una coordenada (X, Y, Z)"""
-        _, _, _, _, _, _, x_act, y_act, z_act = self.actualizar_interfaz()
-        texto, ok = QInputDialog.getText(
-            self, "Cinemática Inversa (X, Y, Z)",
-            "Ingresa las coordenadas deseadas X, Y, Z en mm separadas por coma:",
-            text=f"{x_act:.1f}, {y_act:.1f}, {z_act:.1f}"
-        )
-        if not ok or not texto.strip():
+        s1 = self.inicio_paso[0] + (self.objetivo_paso[0] - self.inicio_paso[0]) * self.progreso_paso
+        s2 = self.inicio_paso[1] + (self.objetivo_paso[1] - self.inicio_paso[1]) * self.progreso_paso
+        s3 = self.inicio_paso[2] + (self.objetivo_paso[2] - self.inicio_paso[2]) * self.progreso_paso
+
+        self.escribir_servos(s1, s2, s3)
+        self.actualizar_controles_ui(s1, s2, s3)
+
+        if self.progreso_paso >= 1.0:
+            self.timer_play.stop()
+            delay_ms = int(round(self.spin_delay.value() * 1000))
+            if delay_ms > 0:
+                self.timer_espera.start(delay_ms)
+            else:
+                self.avanzar_siguiente_paso()
+
+    def avanzar_siguiente_paso(self):
+        if not self.reproduciendo:
             return
-        try:
-            x, y, z = [float(v.strip()) for v in texto.split(",")]
-            rho = math.hypot(x, y)
-            h = z - self.d1
-            t1_deg = math.degrees(math.atan2(y, x))
-            v = rho - self.a1
-            u = h
-            D = (u**2 + v**2 - self.a2**2 - self.a3**2) / (2.0 * self.a2 * self.a3)
-            if abs(D) > 1.0:
-                QMessageBox.warning(self, "Fuera de alcance", "La coordenada (X, Y, Z) está fuera del alcance del brazo.")
+
+        self.paso_idx += 1
+        if self.paso_idx >= len(self.secuencia):
+            if self.chk_bucle.isChecked() or self.ciclo_actual < self.spin_ciclos.value():
+                self.paso_idx = 0
+                self.ciclo_actual += 1
+                self.preparar_paso_actual()
+            else:
+                self.detener_secuencia(manual=False)
+        else:
+            self.preparar_paso_actual()
+
+    def detener_secuencia(self, manual=True):
+        self.reproduciendo = False
+        self.timer_play.stop()
+        self.timer_espera.stop()
+        self.bloquear_edicion_manual(False)
+        self.actualizar_estado_remoto()
+        if manual:
+            self.consola.append("[STOP] Secuencia detenida.")
+        else:
+            self.consola.append("=== SECUENCIA FINALIZADA CORRECTAMENTE ===")
+
+    # ==================== COMANDOS REMOTOS DESDE EL APK ====================
+    def _procesar_comando_remoto(self, cmd):
+        accion = cmd.get("accion")
+
+        if accion == "mover":
+            if self.reproduciendo:
                 return
-            t3_rad = math.acos(max(-1.0, min(1.0, D)))
-            t2_rad = math.atan2(v, u) - math.atan2(self.a3 * math.sin(t3_rad), self.a2 + self.a3 * math.cos(t3_rad))
+            s1 = max(0, min(180, int(round(float(cmd.get("s1", self.dial_base.value()))))))
+            s2 = max(0, min(180, int(round(float(cmd.get("s2", self.dial_hombro.value()))))))
+            s3 = max(0, min(180, int(round(float(cmd.get("s3", self.dial_codo.value()))))))
+            self.actualizar_controles_ui(s1, s2, s3)
+            if self.chk_tiempo_real.isChecked():
+                self.escribir_servos(s1, s2, s3)
 
-            s1 = self.theta_a_servo(t1_deg)
-            s2 = self.theta_a_servo(math.degrees(t2_rad))
-            s3 = self.theta_a_servo(math.degrees(t3_rad))
+        elif accion == "home":
+            self.ir_a_home()
 
-            self.dial_base.blockSignals(True)
-            self.dial_codo.blockSignals(True)
-            self.dial_pinza.blockSignals(True)
+        elif accion == "guardar_paso":
+            if not self.reproduciendo:
+                self.guardar_paso_actual()
 
-            self.dial_base.setValue(s1)
-            self.dial_codo.setValue(s2)
-            self.dial_pinza.setValue(s3)
+        elif accion == "agregar_home":
+            if not self.reproduciendo:
+                self.agregar_paso_home()
 
-            self.dial_base.blockSignals(False)
-            self.dial_codo.blockSignals(False)
-            self.dial_pinza.blockSignals(False)
-            self.enviar_posicion_robot()
-        except Exception as e:
-            QMessageBox.warning(self, "Formato inválido", f"Escribe 3 números separados por coma (ej: 120, 0, 180).\nDetalle: {e}")
+        elif accion == "borrar_paso":
+            idx = int(cmd.get("index", -1))
+            self.borrar_paso_por_indice(idx)
 
-    # ==================== VISOR 3D + CONTROL REMOTO (CABLE USB / WI-FI) ====================
+        elif accion == "limpiar":
+            self.limpiar_secuencia()
+
+        elif accion == "ir_paso":
+            idx = int(cmd.get("index", -1))
+            self.ir_a_paso_indice(idx)
+
+        elif accion == "play":
+            self.iniciar_secuencia()
+
+        elif accion == "stop":
+            self.detener_secuencia(manual=True)
+
+        elif accion == "config":
+            if "delay" in cmd:
+                val = max(0.0, min(15.0, float(cmd["delay"])))
+                self.spin_delay.blockSignals(True)
+                self.spin_delay.setValue(val)
+                self.spin_delay.blockSignals(False)
+            if "velocidad" in cmd:
+                val = max(1, min(10, int(round(float(cmd["velocidad"])))))
+                self.slider_velocidad.blockSignals(True)
+                self.slider_velocidad.setValue(val)
+                self.slider_velocidad.blockSignals(False)
+                self.lbl_vel_val.setText(f"{val} / 10")
+            if "ciclos" in cmd:
+                val = max(1, min(99, int(round(float(cmd["ciclos"])))))
+                self.spin_ciclos.blockSignals(True)
+                self.spin_ciclos.setValue(val)
+                self.spin_ciclos.blockSignals(False)
+            if "bucle" in cmd:
+                val = bool(cmd["bucle"])
+                self.chk_bucle.blockSignals(True)
+                self.chk_bucle.setChecked(val)
+                self.chk_bucle.blockSignals(False)
+                self.spin_ciclos.setEnabled(not val)
+            if "tiempo_real" in cmd:
+                val = bool(cmd["tiempo_real"])
+                self.chk_tiempo_real.blockSignals(True)
+                self.chk_tiempo_real.setChecked(val)
+                self.chk_tiempo_real.blockSignals(False)
+            self.actualizar_estado_remoto()
+
+    # ==================== VISOR 3D + SERVIDOR APK (USB / WI-FI) ====================
     def _obtener_ip_local(self):
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -419,170 +601,19 @@ class VentanaRobot(QMainWindow): #ventana principal
         if not adb_exe:
             return False
         try:
+            kwargs = {"capture_output": True, "text": True, "timeout": 3}
+            if os.name == "nt":
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             res = subprocess.run(
                 [adb_exe, "reverse", f"tcp:{self.puerto_servidor}", f"tcp:{self.puerto_servidor}"],
-                capture_output=True, text=True, timeout=3
+                **kwargs
             )
             if res.returncode == 0:
-                self.consola.append(f"[USB ADB] Puente activo en puerto {self.puerto_servidor} (listo para Cable USB).")
+                self.consola.append(f"[USB APK] Puente ADB listo en puerto {self.puerto_servidor}.")
                 return True
         except Exception:
             pass
         return False
-
-    def _calcular_ik_servos(self, x, y, z):
-        rho = math.hypot(x, y)
-        h = z - self.d1
-        t1_deg = math.degrees(math.atan2(y, x))
-        v = rho - self.a1
-        u = h
-        D = (u**2 + v**2 - self.a2**2 - self.a3**2) / (2.0 * self.a2 * self.a3)
-        if abs(D) > 1.0:
-            raise ValueError("La coordenada (X, Y, Z) está fuera del alcance del brazo.")
-        t3_rad = math.acos(max(-1.0, min(1.0, D)))
-        t2_rad = math.atan2(v, u) - math.atan2(self.a3 * math.sin(t3_rad), self.a2 + self.a3 * math.cos(t3_rad))
-        s1 = self.theta_a_servo(t1_deg)
-        s2 = self.theta_a_servo(math.degrees(t2_rad))
-        s3 = self.theta_a_servo(math.degrees(t3_rad))
-        return s1, s2, s3
-
-    def _aplicar_servos_remoto(self, s1, s2, s3, enviar=True):
-        s1 = int(round(max(0, min(180, s1))))
-        s2 = int(round(max(0, min(180, s2))))
-        s3 = int(round(max(0, min(180, s3))))
-
-        self.dial_base.blockSignals(True)
-        self.dial_codo.blockSignals(True)
-        self.dial_pinza.blockSignals(True)
-
-        self.dial_base.setValue(s1)
-        self.dial_codo.setValue(s2)
-        self.dial_pinza.setValue(s3)
-
-        self.dial_base.blockSignals(False)
-        self.dial_codo.blockSignals(False)
-        self.dial_pinza.blockSignals(False)
-
-        if enviar:
-            self.enviar_posicion_robot()
-        else:
-            self.actualizar_interfaz()
-
-    def _iniciar_reproduccion(self):
-        if self.reproduciendo or not self.secuencia:
-            return
-        self.reproduciendo = True
-        self._stop_evento.clear()
-        self.consola.append(f"[SECUENCIA] Iniciando reproducción ({len(self.secuencia)} pasos)...")
-
-        def _worker():
-            try:
-                ciclo = 0
-                while not self._stop_evento.is_set():
-                    ciclo += 1
-                    for idx, paso in enumerate(list(self.secuencia)):
-                        if self._stop_evento.is_set():
-                            break
-                        self.paso_idx = idx
-                        origen = (
-                            int(self.estado_3d["s1"]),
-                            int(self.estado_3d["s2"]),
-                            int(self.estado_3d["s3"]),
-                        )
-                        destino = (int(paso["J1"]), int(paso["J2"]), int(paso["J3"]))
-                        vel = max(1, min(10, int(self.cfg_velocidad)))
-                        # Interpolación suave según velocidad (1 = muy suave, 10 = directo)
-                        pasos_interp = max(1, 22 - vel * 2)
-                        pausa_interp = 0.025
-                        for k in range(1, pasos_interp + 1):
-                            if self._stop_evento.is_set():
-                                break
-                            frac = k / pasos_interp
-                            s1 = round(origen[0] + (destino[0] - origen[0]) * frac)
-                            s2 = round(origen[1] + (destino[1] - origen[1]) * frac)
-                            s3 = round(origen[2] + (destino[2] - origen[2]) * frac)
-                            self.senal_comando_remoto.emit({
-                                "accion": "mover", "s1": s1, "s2": s2, "s3": s3, "enviar": True
-                            })
-                            if self._stop_evento.wait(pausa_interp):
-                                break
-                        if self._stop_evento.is_set():
-                            break
-                        espera = max(0.0, float(self.cfg_delay))
-                        if espera > 0 and self._stop_evento.wait(espera):
-                            break
-                    if not self.cfg_bucle and ciclo >= max(1, int(self.cfg_ciclos)):
-                        break
-            finally:
-                self.reproduciendo = False
-                self.paso_idx = -1
-
-        self._hilo_seq = threading.Thread(target=_worker, daemon=True)
-        self._hilo_seq.start()
-
-    def _detener_reproduccion(self):
-        if self.reproduciendo:
-            self._stop_evento.set()
-            self.reproduciendo = False
-            self.paso_idx = -1
-            self.consola.append("[SECUENCIA] Reproducción detenida (STOP).")
-
-    def _procesar_comando_remoto(self, cmd):
-        accion = cmd.get("accion")
-        if accion == "mover":
-            self._aplicar_servos_remoto(
-                cmd.get("s1", self.dial_base.value()),
-                cmd.get("s2", self.dial_codo.value()),
-                cmd.get("s3", self.dial_pinza.value()),
-                enviar=cmd.get("enviar", self.cfg_tiempo_real),
-            )
-        elif accion == "home":
-            self._detener_reproduccion()
-            self.ir_a_home()
-        elif accion == "stop":
-            self._detener_reproduccion()
-        elif accion == "play":
-            self._iniciar_reproduccion()
-        elif accion == "guardar":
-            self.guardar_posicion()
-        elif accion == "guardar_paso":
-            s1, s2, s3, *_ = self.obtener_angulos_actuales()
-            self.secuencia.append({"J1": s1, "J2": s2, "J3": s3})
-            self.guardar_posicion()
-        elif accion == "agregar_home":
-            self.secuencia.append({"J1": 90, "J2": 90, "J3": 90})
-            self.consola.append(f"[SECUENCIA] Paso HOME agregado (#{len(self.secuencia)}).")
-        elif accion == "ir_paso":
-            idx = cmd.get("index", -1)
-            if 0 <= idx < len(self.secuencia):
-                p = self.secuencia[idx]
-                self._aplicar_servos_remoto(p["J1"], p["J2"], p["J3"], enviar=True)
-        elif accion == "borrar_paso":
-            idx = cmd.get("index", -1)
-            if 0 <= idx < len(self.secuencia):
-                self.secuencia.pop(idx)
-                self.consola.append(f"[SECUENCIA] Paso #{idx + 1} eliminado.")
-        elif accion == "limpiar":
-            self._detener_reproduccion()
-            self.secuencia.clear()
-            self.limpiar_datos_ui()
-        elif accion == "ir_posicion":
-            pos_id = cmd.get("id")
-            for p in self.memoria_posiciones:
-                if p["id"] == pos_id:
-                    self._aplicar_servos_remoto(p["S1_D9"], p["S2_D10"], p["S3_D11"], enviar=True)
-                    break
-        elif accion == "config":
-            if "delay" in cmd:
-                self.cfg_delay = max(0.0, min(15.0, float(cmd["delay"])))
-            if "velocidad" in cmd:
-                self.cfg_velocidad = max(1, min(10, int(cmd["velocidad"])))
-            if "ciclos" in cmd:
-                self.cfg_ciclos = max(1, min(99, int(cmd["ciclos"])))
-            if "bucle" in cmd:
-                self.cfg_bucle = bool(cmd["bucle"])
-            if "tiempo_real" in cmd:
-                self.cfg_tiempo_real = bool(cmd["tiempo_real"])
 
     def iniciar_servidor_3d(self):
         if self.servidor_3d is not None:
@@ -590,7 +621,7 @@ class VentanaRobot(QMainWindow): #ventana principal
 
         ventana = self
 
-        class HandlerVisor3D(BaseHTTPRequestHandler):
+        class HandlerRobot(BaseHTTPRequestHandler):
             def _enviar_cors(self):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -610,8 +641,7 @@ class VentanaRobot(QMainWindow): #ventana principal
                 length = int(self.headers.get("Content-Length", "0") or 0)
                 if length <= 0:
                     return {}
-                raw = self.rfile.read(length)
-                return json.loads(raw.decode("utf-8"))
+                return json.loads(self.rfile.read(length).decode("utf-8"))
 
             def do_OPTIONS(self):
                 self.send_response(204)
@@ -621,19 +651,7 @@ class VentanaRobot(QMainWindow): #ventana principal
             def do_GET(self):
                 ruta = self.path.split("?")[0]
                 if ruta == "/estado":
-                    data = dict(ventana.estado_3d)
-                    data["posiciones"] = list(ventana.memoria_posiciones)
-                    data["secuencia"] = list(ventana.secuencia)
-                    data["paso_idx"] = ventana.paso_idx
-                    data["reproduciendo"] = ventana.reproduciendo
-                    data["delay"] = ventana.cfg_delay
-                    data["velocidad"] = ventana.cfg_velocidad
-                    data["ciclos"] = ventana.cfg_ciclos
-                    data["bucle"] = ventana.cfg_bucle
-                    data["tiempo_real"] = ventana.cfg_tiempo_real
-                    self._enviar_json(200, data)
-                elif ruta == "/posiciones":
-                    self._enviar_json(200, {"posiciones": list(ventana.memoria_posiciones)})
+                    self._enviar_json(200, ventana.estado_remoto)
                 elif ruta in ("/", "/index.html", "/visor_3d.html"):
                     try:
                         with open(ventana.ruta_visor_3d, "rb") as f:
@@ -657,7 +675,7 @@ class VentanaRobot(QMainWindow): #ventana principal
                         self.end_headers()
                         self.wfile.write(contenido)
                     except OSError:
-                        self.send_error(404, "No se encontro control_movil/www/index.html")
+                        self.send_error(404, "No se encontro index.html del control movil")
                 else:
                     self.send_error(404)
 
@@ -669,86 +687,57 @@ class VentanaRobot(QMainWindow): #ventana principal
                     self._enviar_json(400, {"ok": False, "error": f"JSON inválido: {e}"})
                     return
 
+                rutas_simples = {
+                    "/home": "home",
+                    "/guardar_paso": "guardar_paso",
+                    "/guardar": "guardar_paso",
+                    "/agregar_home": "agregar_home",
+                    "/limpiar": "limpiar",
+                    "/play": "play",
+                    "/stop": "stop",
+                }
+
                 if ruta == "/mover":
-                    s1 = float(body.get("s1", ventana.estado_3d["s1"]))
-                    s2 = float(body.get("s2", ventana.estado_3d["s2"]))
-                    s3 = float(body.get("s3", ventana.estado_3d["s3"]))
-                    enviar = bool(body.get("enviar", ventana.cfg_tiempo_real))
                     ventana.senal_comando_remoto.emit({
-                        "accion": "mover", "s1": s1, "s2": s2, "s3": s3, "enviar": enviar
+                        "accion": "mover",
+                        "s1": body.get("s1", ventana.estado_remoto.get("s1", 90)),
+                        "s2": body.get("s2", ventana.estado_remoto.get("s2", 90)),
+                        "s3": body.get("s3", ventana.estado_remoto.get("s3", 90)),
                     })
-                    self._enviar_json(200, {"ok": True, "s1": int(round(s1)), "s2": int(round(s2)), "s3": int(round(s3))})
-                elif ruta == "/home":
-                    ventana.senal_comando_remoto.emit({"accion": "home"})
-                    self._enviar_json(200, {"ok": True, "s1": 90, "s2": 90, "s3": 90})
-                elif ruta == "/stop":
-                    ventana.senal_comando_remoto.emit({"accion": "stop"})
                     self._enviar_json(200, {"ok": True})
-                elif ruta == "/play":
-                    ventana.senal_comando_remoto.emit({"accion": "play"})
-                    self._enviar_json(200, {"ok": True})
-                elif ruta == "/guardar_paso":
-                    ventana.senal_comando_remoto.emit({"accion": "guardar_paso"})
-                    self._enviar_json(200, {"ok": True})
-                elif ruta == "/agregar_home":
-                    ventana.senal_comando_remoto.emit({"accion": "agregar_home"})
+                elif ruta == "/borrar_paso":
+                    ventana.senal_comando_remoto.emit({"accion": "borrar_paso", "index": body.get("index", -1)})
                     self._enviar_json(200, {"ok": True})
                 elif ruta == "/ir_paso":
-                    idx = int(body.get("index", -1))
-                    ventana.senal_comando_remoto.emit({"accion": "ir_paso", "index": idx})
-                    self._enviar_json(200, {"ok": True, "index": idx})
-                elif ruta == "/borrar_paso":
-                    idx = int(body.get("index", -1))
-                    ventana.senal_comando_remoto.emit({"accion": "borrar_paso", "index": idx})
-                    self._enviar_json(200, {"ok": True, "index": idx})
+                    ventana.senal_comando_remoto.emit({"accion": "ir_paso", "index": body.get("index", -1)})
+                    self._enviar_json(200, {"ok": True})
                 elif ruta == "/config":
-                    cfg = {"accion": "config"}
-                    for k in ("delay", "velocidad", "ciclos", "bucle", "tiempo_real"):
-                        if k in body:
-                            cfg[k] = body[k]
-                    ventana.senal_comando_remoto.emit(cfg)
+                    cmd = dict(body)
+                    cmd["accion"] = "config"
+                    ventana.senal_comando_remoto.emit(cmd)
                     self._enviar_json(200, {"ok": True})
-                elif ruta == "/ik":
-                    try:
-                        x = float(body["x"])
-                        y = float(body["y"])
-                        z = float(body["z"])
-                        s1, s2, s3 = ventana._calcular_ik_servos(x, y, z)
-                        ventana.senal_comando_remoto.emit({
-                            "accion": "mover", "s1": s1, "s2": s2, "s3": s3, "enviar": True
-                        })
-                        self._enviar_json(200, {"ok": True, "s1": s1, "s2": s2, "s3": s3})
-                    except Exception as e:
-                        self._enviar_json(400, {"ok": False, "error": str(e)})
-                elif ruta == "/guardar":
-                    ventana.senal_comando_remoto.emit({"accion": "guardar"})
-                    self._enviar_json(200, {"ok": True})
-                elif ruta == "/ir_posicion":
-                    pos_id = body.get("id")
-                    ventana.senal_comando_remoto.emit({"accion": "ir_posicion", "id": pos_id})
-                    self._enviar_json(200, {"ok": True, "id": pos_id})
-                elif ruta == "/limpiar":
-                    ventana.senal_comando_remoto.emit({"accion": "limpiar"})
+                elif ruta in rutas_simples:
+                    ventana.senal_comando_remoto.emit({"accion": rutas_simples[ruta]})
                     self._enviar_json(200, {"ok": True})
                 else:
                     self._enviar_json(404, {"ok": False, "error": "Ruta no encontrada"})
 
             def log_message(self, format, *args):
-                pass  # evita llenar la terminal con logs HTTP
+                pass
 
         try:
-            self.servidor_3d = ThreadingHTTPServer(("0.0.0.0", self.puerto_servidor), HandlerVisor3D)
+            self.servidor_3d = ThreadingHTTPServer(("0.0.0.0", self.puerto_servidor), HandlerRobot)
         except OSError:
-            self.servidor_3d = ThreadingHTTPServer(("0.0.0.0", 0), HandlerVisor3D)
+            self.servidor_3d = ThreadingHTTPServer(("0.0.0.0", 0), HandlerRobot)
+
         self.puerto_servidor = self.servidor_3d.server_address[1]
         self.url_visor_3d = f"http://127.0.0.1:{self.puerto_servidor}/"
         ip_local = self._obtener_ip_local()
         hilo = threading.Thread(target=self.servidor_3d.serve_forever, daemon=True)
         hilo.start()
         self.consola.append(
-            f"[CONTROL REMOTO ACTIVO] Puerto {self.puerto_servidor} | "
-            f"Cable USB: http://127.0.0.1:{self.puerto_servidor} | "
-            f"Wi-Fi: http://{ip_local}:{self.puerto_servidor} (Web: /control)"
+            f"[SERVIDOR ACTIVO] Puerto {self.puerto_servidor} | "
+            f"USB: 127.0.0.1:{self.puerto_servidor} | Wi-Fi: {ip_local}:{self.puerto_servidor}"
         )
 
     def _buscar_navegador_app(self):
@@ -767,24 +756,77 @@ class VentanaRobot(QMainWindow): #ventana principal
 
     def abrir_visor_3d(self):
         if not os.path.exists(self.ruta_visor_3d):
-            QMessageBox.warning(self, "Visor 3D", "No se encontró el archivo visor_3d.html.")
+            QMessageBox.warning(
+                self, "Visor 3D",
+                "No se encontró visor_3d.html en la misma carpeta que brazo_robotico_3gdl.py."
+            )
             return
         try:
             self.iniciar_servidor_3d()
             exe = self._buscar_navegador_app()
             if exe:
                 subprocess.Popen([exe, f"--app={self.url_visor_3d}", "--window-size=900,650"])
-                self.consola.append(f"[VISOR 3D] Ventana independiente abierta ({self.url_visor_3d})")
+                self.consola.append(f"[VISOR 3D] Ventana abierta ({self.url_visor_3d})")
             else:
                 webbrowser.open(self.url_visor_3d)
-                self.consola.append(f"[VISOR 3D] Modelo 3D abierto en {self.url_visor_3d}")
+                self.consola.append(f"[VISOR 3D] Abierto en navegador ({self.url_visor_3d})")
         except Exception as e:
             self.consola.append(f"[ERROR VISOR 3D] No se pudo abrir: {e}")
 
+    # ==================== GUARDAR / CARGAR RUTINAS CSV ====================
+    def guardar_rutina_csv(self):
+        if not self.secuencia:
+            QMessageBox.information(self, "Secuencia vacía", "Agrega al menos un paso antes de guardar.")
+            return
+
+        carpeta = os.path.dirname(os.path.abspath(__file__))
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Guardar Rutina", os.path.join(carpeta, "rutina_brazo.csv"), "Archivos CSV (*.csv)"
+        )
+        if not ruta:
+            return
+
+        try:
+            with open(ruta, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=["paso", "J1", "J2", "J3"])
+                writer.writeheader()
+                for i, p in enumerate(self.secuencia, start=1):
+                    writer.writerow({"paso": i, "J1": p["J1"], "J2": p["J2"], "J3": p["J3"]})
+            self.consola.append(f"[CSV GUARDADO] {os.path.basename(ruta)} ({len(self.secuencia)} pasos).")
+        except Exception as e:
+            QMessageBox.warning(self, "Error al guardar", f"No se pudo guardar el archivo:\n{e}")
+
+    def cargar_rutina_csv(self):
+        carpeta = os.path.dirname(os.path.abspath(__file__))
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Cargar Rutina", carpeta, "Archivos CSV (*.csv)"
+        )
+        if not ruta:
+            return
+
+        try:
+            nueva_lista = []
+            with open(ruta, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for fila in reader:
+                    nueva_lista.append({
+                        "J1": int(float(fila["J1"])),
+                        "J2": int(float(fila["J2"])),
+                        "J3": int(float(fila["J3"]))
+                    })
+            if not nueva_lista:
+                raise ValueError("El archivo no contiene pasos.")
+
+            self.secuencia = nueva_lista
+            self.refrescar_lista_pasos()
+            self.consola.append(f"[CSV CARGADO] {os.path.basename(ruta)} ({len(self.secuencia)} pasos).")
+        except Exception as e:
+            QMessageBox.warning(self, "Error al cargar", f"Formato de CSV inválido:\n{e}")
+
     def closeEvent(self, event):
-        self._stop_evento.set()
-        if self.timer_envio.isActive():
-            self.timer_envio.stop()
+        self.timer_vivo.stop()
+        self.timer_play.stop()
+        self.timer_espera.stop()
         if self.servidor_3d:
             try:
                 self.servidor_3d.shutdown()

@@ -1,0 +1,599 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>960</width>
+    <height>600</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Brazo Robot 3 GDL - Control Joints y Secuencias</string>
+  </property>
+  <property name="styleSheet">
+   <string>
+    QMainWindow { background-color: #2b2b2b; }
+    QLabel { color: #e0e0e0; font-weight: bold; font-family: Segoe UI; }
+    QCheckBox { color: #e0e0e0; font-weight: bold; font-family: Segoe UI; }
+    QGroupBox { color: #4da6ff; font-weight: bold; font-family: Segoe UI; border: 1px solid #555; border-radius: 4px; margin-top: 2ex; }
+    QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 3px; }
+    QDial { background-color: #333333; }
+    QSpinBox, QDoubleSpinBox { background-color: #1e1e1e; color: #ffffff; border: 1px solid #555; border-radius: 3px; padding: 2px; font-weight: bold; }
+    QPushButton { background-color: #0066cc; color: white; border-radius: 4px; padding: 6px; font-weight: bold; font-family: Segoe UI; }
+    QPushButton:hover { background-color: #0080ff; }
+    #btn_play { background-color: #28a745; font-size: 14px; }
+    #btn_play:hover { background-color: #34ce57; }
+    #btn_stop { background-color: #dc3545; font-size: 14px; }
+    #btn_stop:hover { background-color: #e4606d; }
+    #btn_home { background-color: #ff9900; }
+    #btn_home:hover { background-color: #ffad33; }
+    #btn_guardar_paso { background-color: #17a2b8; }
+    #btn_guardar_paso:hover { background-color: #1fc8e3; }
+    #btn_visor_3d { background-color: #6f42c1; }
+    #btn_visor_3d:hover { background-color: #8356d8; }
+    #btn_borrar_paso, #btn_limpiar_lista { background-color: #555555; }
+    #btn_borrar_paso:hover, #btn_limpiar_lista:hover { background-color: #6c6c6c; }
+    QTableWidget { background-color: #1e1e1e; color: #00ff00; gridline-color: #555; font-family: Consolas; }
+    QListWidget { background-color: #1e1e1e; color: #00ff00; border: 1px solid #555; font-family: Consolas; font-size: 11px; }
+    QTextEdit { background-color: #1e1e1e; color: #00ff00; border: 1px solid #555; font-family: Consolas; font-size: 10px; }
+   </string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <widget class="QGroupBox" name="box_controles">
+    <property name="geometry">
+     <rect>
+      <x>20</x>
+      <y>20</y>
+      <width>450</width>
+      <height>230</height>
+     </rect>
+    </property>
+    <property name="title">
+     <string>CONTROL EN TIEMPO REAL (JOINTS)</string>
+    </property>
+    <widget class="QLabel" name="lbl_base">
+     <property name="geometry">
+      <rect>
+       <x>20</x>
+       <y>25</y>
+       <width>130</width>
+       <height>20</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Base (J1): 90°</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+    <widget class="QDial" name="dial_base">
+     <property name="geometry">
+      <rect>
+       <x>45</x>
+       <y>48</y>
+       <width>80</width>
+       <height>80</height>
+      </rect>
+     </property>
+     <property name="maximum">
+      <number>180</number>
+     </property>
+     <property name="value">
+      <number>90</number>
+     </property>
+     <property name="notchesVisible">
+      <bool>true</bool>
+     </property>
+    </widget>
+    <widget class="QSpinBox" name="spin_base">
+     <property name="geometry">
+      <rect>
+       <x>45</x>
+       <y>132</y>
+       <width>80</width>
+       <height>26</height>
+      </rect>
+     </property>
+     <property name="suffix">
+      <string>°</string>
+     </property>
+     <property name="maximum">
+      <number>180</number>
+     </property>
+     <property name="value">
+      <number>90</number>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lbl_hombro">
+     <property name="geometry">
+      <rect>
+       <x>160</x>
+       <y>25</y>
+       <width>130</width>
+       <height>20</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Hombro (J2): 90°</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+    <widget class="QDial" name="dial_hombro">
+     <property name="geometry">
+      <rect>
+       <x>185</x>
+       <y>48</y>
+       <width>80</width>
+       <height>80</height>
+      </rect>
+     </property>
+     <property name="maximum">
+      <number>180</number>
+     </property>
+     <property name="value">
+      <number>90</number>
+     </property>
+     <property name="notchesVisible">
+      <bool>true</bool>
+     </property>
+    </widget>
+    <widget class="QSpinBox" name="spin_hombro">
+     <property name="geometry">
+      <rect>
+       <x>185</x>
+       <y>132</y>
+       <width>80</width>
+       <height>26</height>
+      </rect>
+     </property>
+     <property name="suffix">
+      <string>°</string>
+     </property>
+     <property name="maximum">
+      <number>180</number>
+     </property>
+     <property name="value">
+      <number>90</number>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lbl_codo">
+     <property name="geometry">
+      <rect>
+       <x>300</x>
+       <y>25</y>
+       <width>130</width>
+       <height>20</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Codo (J3): 90°</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+    <widget class="QDial" name="dial_codo">
+     <property name="geometry">
+      <rect>
+       <x>325</x>
+       <y>48</y>
+       <width>80</width>
+       <height>80</height>
+      </rect>
+     </property>
+     <property name="maximum">
+      <number>180</number>
+     </property>
+     <property name="value">
+      <number>90</number>
+     </property>
+     <property name="notchesVisible">
+      <bool>true</bool>
+     </property>
+    </widget>
+    <widget class="QSpinBox" name="spin_codo">
+     <property name="geometry">
+      <rect>
+       <x>325</x>
+       <y>132</y>
+       <width>80</width>
+       <height>26</height>
+      </rect>
+     </property>
+     <property name="suffix">
+      <string>°</string>
+     </property>
+     <property name="maximum">
+      <number>180</number>
+     </property>
+     <property name="value">
+      <number>90</number>
+     </property>
+    </widget>
+    <widget class="QCheckBox" name="chk_tiempo_real">
+     <property name="geometry">
+      <rect>
+       <x>20</x>
+       <y>178</y>
+       <width>145</width>
+       <height>30</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Tiempo Real (Live)</string>
+     </property>
+     <property name="checked">
+      <bool>true</bool>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_guardar_paso">
+     <property name="geometry">
+      <rect>
+       <x>172</x>
+       <y>174</y>
+       <width>148</width>
+       <height>38</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>+ Guardar Paso</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_home">
+     <property name="geometry">
+      <rect>
+       <x>328</x>
+       <y>174</y>
+       <width>105</width>
+       <height>38</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Home (90°)</string>
+     </property>
+    </widget>
+   </widget>
+   <widget class="QGroupBox" name="box_matriz">
+    <property name="geometry">
+     <rect>
+      <x>20</x>
+      <y>265</y>
+      <width>450</width>
+      <height>315</height>
+     </rect>
+    </property>
+    <property name="title">
+     <string>Matriz</string>
+    </property>
+    <widget class="QTableWidget" name="tabla_matriz">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>26</y>
+       <width>420</width>
+       <height>124</height>
+      </rect>
+     </property>
+     <property name="rowCount">
+      <number>4</number>
+     </property>
+     <property name="columnCount">
+      <number>4</number>
+     </property>
+     <attribute name="horizontalHeaderVisible">
+      <bool>false</bool>
+     </attribute>
+     <attribute name="verticalHeaderVisible">
+      <bool>false</bool>
+     </attribute>
+     <row/>
+     <row/>
+     <row/>
+     <row/>
+     <column/>
+     <column/>
+     <column/>
+     <column/>
+    </widget>
+    <widget class="QLabel" name="lbl_tcp">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>155</y>
+       <width>420</width>
+       <height>22</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>TCP: X = 15.0 mm | Y = 0.0 mm | Z = 286.0 mm</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_visor_3d">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>182</y>
+       <width>420</width>
+       <height>32</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Ver Modelo 3D</string>
+     </property>
+    </widget>
+    <widget class="QTextEdit" name="consola">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>220</y>
+       <width>420</width>
+       <height>85</height>
+      </rect>
+     </property>
+     <property name="readOnly">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </widget>
+   <widget class="QGroupBox" name="box_secuencia">
+    <property name="geometry">
+     <rect>
+      <x>490</x>
+      <y>20</y>
+      <width>450</width>
+      <height>560</height>
+     </rect>
+    </property>
+    <property name="title">
+     <string>SECUENCIA DE MOVIMIENTOS</string>
+    </property>
+    <widget class="QListWidget" name="lista_pasos">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>28</y>
+       <width>420</width>
+       <height>232</height>
+      </rect>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_borrar_paso">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>270</y>
+       <width>134</width>
+       <height>32</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Borrar Paso</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_limpiar_lista">
+     <property name="geometry">
+      <rect>
+       <x>158</x>
+       <y>270</y>
+       <width>134</width>
+       <height>32</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Limpiar Todo</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_agregar_home">
+     <property name="geometry">
+      <rect>
+       <x>301</x>
+       <y>270</y>
+       <width>134</width>
+       <height>32</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>+ Paso Home</string>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lbl_delay">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>320</y>
+       <width>200</width>
+       <height>24</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Delay entre pasos (seg):</string>
+     </property>
+    </widget>
+    <widget class="QDoubleSpinBox" name="spin_delay">
+     <property name="geometry">
+      <rect>
+       <x>220</x>
+       <y>318</y>
+       <width>90</width>
+       <height>28</height>
+      </rect>
+     </property>
+     <property name="suffix">
+      <string> s</string>
+     </property>
+     <property name="decimals">
+      <number>1</number>
+     </property>
+     <property name="maximum">
+      <double>15.000000000000000</double>
+     </property>
+     <property name="singleStep">
+      <double>0.200000000000000</double>
+     </property>
+     <property name="value">
+      <double>1.000000000000000</double>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lbl_velocidad">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>358</y>
+       <width>150</width>
+       <height>24</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Velocidad del brazo:</string>
+     </property>
+    </widget>
+    <widget class="QSlider" name="slider_velocidad">
+     <property name="geometry">
+      <rect>
+       <x>170</x>
+       <y>360</y>
+       <width>195</width>
+       <height>22</height>
+      </rect>
+     </property>
+     <property name="minimum">
+      <number>1</number>
+     </property>
+     <property name="maximum">
+      <number>10</number>
+     </property>
+     <property name="value">
+      <number>5</number>
+     </property>
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lbl_vel_val">
+     <property name="geometry">
+      <rect>
+       <x>375</x>
+       <y>358</y>
+       <width>60</width>
+       <height>24</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>5 / 10</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+    <widget class="QLabel" name="lbl_ciclos">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>395</y>
+       <width>150</width>
+       <height>24</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Ciclos a repetir:</string>
+     </property>
+    </widget>
+    <widget class="QSpinBox" name="spin_ciclos">
+     <property name="geometry">
+      <rect>
+       <x>170</x>
+       <y>393</y>
+       <width>75</width>
+       <height>28</height>
+      </rect>
+     </property>
+     <property name="minimum">
+      <number>1</number>
+     </property>
+     <property name="maximum">
+      <number>99</number>
+     </property>
+     <property name="value">
+      <number>1</number>
+     </property>
+    </widget>
+    <widget class="QCheckBox" name="chk_bucle">
+     <property name="geometry">
+      <rect>
+       <x>260</x>
+       <y>395</y>
+       <width>175</width>
+       <height>24</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Bucle infinito (Loop)</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_play">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>438</y>
+       <width>265</width>
+       <height>48</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>PLAY SECUENCIA</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_stop">
+     <property name="geometry">
+      <rect>
+       <x>290</x>
+       <y>438</y>
+       <width>145</width>
+       <height>48</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>STOP</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_guardar_csv">
+     <property name="geometry">
+      <rect>
+       <x>15</x>
+       <y>500</y>
+       <width>205</width>
+       <height>38</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Guardar Rutina (.csv)</string>
+     </property>
+    </widget>
+    <widget class="QPushButton" name="btn_cargar_csv">
+     <property name="geometry">
+      <rect>
+       <x>230</x>
+       <y>500</y>
+       <width>205</width>
+       <height>38</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Cargar Rutina (.csv)</string>
+     </property>
+    </widget>
+   </widget>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
